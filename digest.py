@@ -197,6 +197,16 @@ def load_seen():
         return {}
 
 
+def first_seen_on(timestamp):
+    """Return the day (on your computer's calendar) an article was first shown.
+
+    seen.json stores times in UTC (world time), so we convert to local
+    time first. Otherwise "today" could be off by a few hours.
+    """
+    date = parse_date(timestamp)
+    return date.astimezone().date() if date else None
+
+
 def save_seen(seen):
     """Write the memory to seen.json, dropping very old entries."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=FORGET_AFTER_DAYS)
@@ -378,7 +388,7 @@ def build_html(articles_by_source, today, failed_sites):
   <div class="wrap">
     <p class="eyebrow">Information Digest</p>
     <h1>{safe(date_text)}</h1>
-    <p class="stats">{total} new {word} from {len(articles_by_source)} sources</p>
+    <p class="stats">{total} {word} from {len(articles_by_source)} sources</p>
     <nav>{nav_links}</nav>
   </div>
 </header>
@@ -470,18 +480,32 @@ def main():
     unique = remove_duplicates(all_articles)
     duplicates = len(all_articles) - len(unique)
 
-    # 2. Keep only articles we haven't shown on an earlier day.
+    # 2. Decide what goes on today's page:
+    #    - brand-new articles (never seen before), and
+    #    - articles first shown earlier TODAY, so running the script
+    #      twice in one day doesn't empty the page.
+    #    Articles first shown on an earlier day are hidden.
     seen = load_seen()
-    new_articles = [a for a in unique if article_key(a) not in seen]
-    already_seen = len(unique) - len(new_articles)
+    today = datetime.now().date()  # today's date on your computer
+    new_articles = []
+    earlier_today = []
+    for article in unique:
+        key = article_key(article)
+        if key not in seen:
+            new_articles.append(article)
+        elif first_seen_on(seen[key]) == today:
+            earlier_today.append(article)
+    to_show = new_articles + earlier_today
+    hidden = len(unique) - len(to_show)
 
     # 3. Build the page and save it as digest.html.
-    page = build_html(group_by_source(new_articles), datetime.now(), failed_sites)
+    page = build_html(group_by_source(to_show), datetime.now(), failed_sites)
     OUTPUT_FILE.write_text(page, encoding="utf-8")
 
     # 4. Only now, after the page is safely written, remember the new
     # articles. If making the page had failed, they'd still count as
-    # new next time, so nothing gets lost.
+    # new next time, so nothing gets lost. (Articles from earlier today
+    # keep their original time, so they still disappear tomorrow.)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for article in new_articles:
         seen[article_key(article)] = now
@@ -489,8 +513,9 @@ def main():
 
     print(f"\nDone: {len(urls)} feeds, {len(failed_sites)} failed, "
           f"{len(all_articles)} articles collected.")
-    print(f"      {duplicates} duplicates removed, "
-          f"{already_seen} already seen, {len(new_articles)} new.")
+    print(f"      {duplicates} duplicates removed, {len(new_articles)} new, "
+          f"{len(earlier_today)} from earlier today, "
+          f"{hidden} hidden (shown on an earlier day).")
     print(f"      Open {OUTPUT_FILE.name} in your browser to read them.")
 
 
