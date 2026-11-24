@@ -28,6 +28,8 @@ SOURCES_FILE = HERE / "sources.txt"
 KEYWORDS_FILE = HERE / "keywords.txt"
 SEEN_FILE = HERE / "seen.json"
 OUTPUT_FILE = HERE / "digest.html"
+# A plain version to share: headlines, sources, times and links only.
+PUBLIC_FILE = HERE / "public.html"
 # Remembers what we found on each article's own web page (its main
 # image and word count), so each page only has to be visited once.
 PAGE_CACHE_FILE = HERE / "page_cache.json"
@@ -1143,6 +1145,133 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
 """
 
 
+# ---------------------------------------------------------------------------
+# THE PUBLIC PAGE: a simple version you can share with other people
+# ---------------------------------------------------------------------------
+# Only headline, source, time and a link to the original article.
+# No pictures, summaries, your name, or anything loaded from other sites.
+
+PUBLIC_STYLE = """
+  :root {
+    --bg: #0b1a33; --bg-deep: #081325; --line: #1f3a63;
+    --teal: #14b8a6; --teal-light: #5eead4;
+    --text: #e6edf6; --muted: #93a4bd;
+    --serif: Georgia, "Times New Roman", serif;
+    color-scheme: dark;
+  }
+  /* Visitors whose computer is set to light mode get light colors. */
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f3f6fb; --bg-deep: #ffffff; --line: #d8e1ed;
+      --teal: #0f766e; --teal-light: #0f766e;
+      --text: #0b1a33; --muted: #52637a;
+      color-scheme: light;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    line-height: 1.5; overflow-wrap: anywhere;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+  header { background: var(--bg-deep); border-bottom: 3px solid var(--teal); padding: 32px 0 24px; }
+  .brand {
+    color: var(--teal-light); font-size: 0.78rem; font-weight: 700;
+    letter-spacing: 0.14em; text-transform: uppercase; margin: 0;
+  }
+  h1 { font-family: var(--serif); font-size: clamp(1.8rem, 6vw, 2.5rem); line-height: 1.15; margin: 6px 0 8px; }
+  .updated { color: var(--muted); margin: 0; }
+  main { padding: 8px 0 48px; }
+  h2 {
+    color: var(--muted); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; margin: 32px 0 4px;
+  }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { border-bottom: 1px solid var(--line); }
+  li a { display: block; padding: 14px 0; color: inherit; text-decoration: none; }
+  .headline {
+    display: block; font-family: var(--serif); font-size: 1.15rem;
+    line-height: 1.3; transition: color 0.2s ease;
+  }
+  li a:hover .headline { color: var(--teal-light); text-decoration: underline; }
+  a:focus-visible { outline: 2px solid var(--teal-light); outline-offset: 3px; }
+  .meta { display: block; color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+  .meta .source { color: var(--teal-light); font-weight: 600; }
+  .empty { color: var(--muted); text-align: center; padding: 56px 0; }
+  footer {
+    color: var(--muted); font-size: 0.8rem; text-align: center;
+    border-top: 1px solid var(--line); padding: 20px 16px;
+  }
+"""
+
+
+def utc_offset(now):
+    """Return the time zone as text like "UTC-05:00"."""
+    offset = now.strftime("%z")  # e.g. "-0500"
+    return f"UTC{offset[:3]}:{offset[3:]}" if offset else "local time"
+
+
+def build_public_html(articles, now):
+    """Build the shareable page: headlines grouped by day, newest first."""
+    date_text = f"{now:%A}, {now.day} {now:%B %Y}"
+    sources = sorted({a["source"] for a in articles})
+    word = "headline" if len(articles) == 1 else "headlines"
+
+    parts = []
+    current_day = None
+    for article in articles:
+        local = article["date"].astimezone() if article["date"] else None
+        day = f"{local:%A}, {local.day} {local:%B}" if local else "Date unknown"
+        if day != current_day:  # start a new day heading
+            if current_day is not None:
+                parts.append("</ol>")
+            parts.append(f"<h2>{safe(day)}</h2><ol>")
+            current_day = day
+        time_text = f"{local:%H:%M}" if local else ""
+        parts.append(
+            f'<li><a href="{safe(web_link(article["link"]) or "#")}" '
+            'target="_blank" rel="noopener noreferrer">'
+            f'<span class="headline">{safe(article["title"]) or "(no title)"}</span>'
+            f'<span class="meta"><span class="source">{safe(article["source"])}</span>'
+            + (f" &middot; {time_text}" if time_text else "")
+            + "</span></a></li>"
+        )
+    if parts:
+        parts.append("</ol>")
+    else:
+        parts.append('<p class="empty">No headlines right now. Check back later.</p>')
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tech &amp; AI Headlines – {safe(date_text)}</title>
+<style>{PUBLIC_STYLE}</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <p class="brand">Information Digest</p>
+    <h1>Tech &amp; AI headlines</h1>
+    <p class="updated">Updated {safe(date_text)} at {now:%H:%M} &middot;
+      {len(articles)} {word} from {plural(len(sources), 'source')}</p>
+  </div>
+</header>
+<main class="wrap">
+{chr(10).join(parts)}
+</main>
+<footer>
+  Headlines link to the original articles, which belong to their publishers
+  ({safe(", ".join(sources)) or "none today"}). Times are in {utc_offset(now)}.
+</footer>
+</body>
+</html>
+"""
+
+
 def explain_error(error):
     """Turn a Python error into a short message a person can understand.
 
@@ -1264,6 +1393,11 @@ def main(show_all=False):
                       topic_order=list(topics))
     OUTPUT_FILE.write_text(page, encoding="utf-8")
 
+    # The public page shows every on-topic headline currently in the
+    # feeds. Visitors haven't "seen" anything, so seen.json isn't used.
+    public_page = build_public_html(sort_newest(on_topic), datetime.now().astimezone())
+    PUBLIC_FILE.write_text(public_page, encoding="utf-8")
+
     # 6. Only now, after the page is safely written, remember the new
     # articles. If making the page had failed, they'd still count as
     # new next time, so nothing gets lost. (Articles from earlier today
@@ -1283,6 +1417,7 @@ def main(show_all=False):
           f"{len(earlier_today)} from earlier today, "
           f"{hidden} hidden (shown on an earlier day).")
     print(f"      Open {OUTPUT_FILE.name} in your browser to read them.")
+    print(f"      Public version ({plural(len(on_topic), 'headline')}): {PUBLIC_FILE.name}")
 
 
 # This line means: only run main() when you start this file directly

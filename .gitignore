@@ -2,6 +2,7 @@
 # Git does not need to save them.
 seen.json
 digest.html
+public.html
 page_cache.json
 
 # Python's own cache folder
