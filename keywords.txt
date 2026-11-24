@@ -1,0 +1,19 @@
+# Topics for the Information Digest.
+# Only articles whose title or description mentions at least one of
+# these words are kept. Put one keyword or phrase per line.
+# Uppercase and lowercase don't matter, and plurals count too
+# ("LLM" also matches "LLMs").
+# Lines that start with # are comments and are ignored.
+# To turn the filter off, delete every keyword (or this whole file).
+
+AI
+artificial intelligence
+machine learning
+data
+analytics
+cloud
+Claude
+Anthropic
+LLM
+automation
+software

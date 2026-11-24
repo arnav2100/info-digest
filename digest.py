@@ -20,6 +20,7 @@ from pathlib import Path
 # which folder you run the script from.
 HERE = Path(__file__).parent
 SOURCES_FILE = HERE / "sources.txt"
+KEYWORDS_FILE = HERE / "keywords.txt"
 SEEN_FILE = HERE / "seen.json"
 OUTPUT_FILE = HERE / "digest.html"
 
@@ -43,17 +44,58 @@ MAX_DESCRIPTION = 250
 ATOM = {"atom": "http://www.w3.org/2005/Atom"}
 
 
-def load_sources(path):
-    """Read the feed list and return the URLs as a Python list.
+def read_list(path):
+    """Read a text file and return its lines as a Python list.
 
-    Blank lines and lines starting with # are skipped.
+    Blank lines and lines starting with # are skipped. Used for both
+    sources.txt (feed URLs) and keywords.txt (topics).
     """
-    urls = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    items = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()  # remove spaces at the start and end
         if line and not line.startswith("#"):
-            urls.append(line)
-    return urls
+            items.append(line)
+    return items
+
+
+def load_sources(path):
+    """Read the feed list and return the URLs."""
+    return read_list(path)
+
+
+def make_keyword_pattern(keywords):
+    """Build one search pattern that finds any of the keywords.
+
+    - Whole words only: "AI" matches "AI tools" but NOT "said" or "email".
+    - An optional "s" at the end: "LLM" also matches "LLMs".
+    - Uppercase and lowercase are treated the same.
+    Returns None if there are no keywords (meaning: don't filter).
+    """
+    if not keywords:
+        return None
+    # re.escape() makes sure symbols in a keyword (like "C++") are
+    # searched for literally. "|" means "or" in a pattern.
+    options = "|".join(re.escape(word) for word in keywords)
+    return re.compile(rf"\b(?:{options})s?\b", re.IGNORECASE)
+
+
+def load_keywords(path):
+    """Read keywords.txt and return a search pattern (or None for no filter)."""
+    if not path.exists():
+        print(f"[WARNING] {path.name} not found, so all articles are kept.")
+        return None
+    keywords = read_list(path)
+    if not keywords:
+        print(f"[WARNING] {path.name} has no keywords, so all articles are kept.")
+    return make_keyword_pattern(keywords)
+
+
+def matches_keywords(article, pattern):
+    """True if the article's title or description mentions a keyword."""
+    if pattern is None:
+        return True  # no filter: keep everything
+    text = article["title"] + " " + article["description"]
+    return pattern.search(text) is not None
 
 
 def fetch_feed(url):
@@ -463,6 +505,8 @@ def main():
         print(f"[ERROR] {SOURCES_FILE.name} has no feed URLs in it.")
         sys.exit(1)
 
+    keyword_pattern = load_keywords(KEYWORDS_FILE)
+
     print(f"Checking {plural(len(urls), 'feed')}...\n")
     all_articles = []
     failed_sites = []
@@ -490,7 +534,13 @@ def main():
     unique = remove_duplicates(all_articles)
     duplicates = len(all_articles) - len(unique)
 
-    # 2. Decide what goes on today's page:
+    # 2. Keep only articles about topics in keywords.txt.
+    # (Filtered-out articles are NOT added to seen.json, so if you add
+    # a keyword later, matching articles can still show up.)
+    on_topic = [a for a in unique if matches_keywords(a, keyword_pattern)]
+    filtered_out = len(unique) - len(on_topic)
+
+    # 3. Decide what goes on today's page:
     #    - brand-new articles (never seen before), and
     #    - articles first shown earlier TODAY, so running the script
     #      twice in one day doesn't empty the page.
@@ -499,20 +549,20 @@ def main():
     today = datetime.now().date()  # today's date on your computer
     new_articles = []
     earlier_today = []
-    for article in unique:
+    for article in on_topic:
         key = article_key(article)
         if key not in seen:
             new_articles.append(article)
         elif first_seen_on(seen[key]) == today:
             earlier_today.append(article)
     to_show = new_articles + earlier_today
-    hidden = len(unique) - len(to_show)
+    hidden = len(on_topic) - len(to_show)
 
-    # 3. Build the page and save it as digest.html.
+    # 4. Build the page and save it as digest.html.
     page = build_html(group_by_source(to_show), datetime.now(), failed_sites)
     OUTPUT_FILE.write_text(page, encoding="utf-8")
 
-    # 4. Only now, after the page is safely written, remember the new
+    # 5. Only now, after the page is safely written, remember the new
     # articles. If making the page had failed, they'd still count as
     # new next time, so nothing gets lost. (Articles from earlier today
     # keep their original time, so they still disappear tomorrow.)
@@ -523,7 +573,9 @@ def main():
 
     print(f"\nDone: {plural(len(urls), 'feed')}, {len(failed_sites)} failed, "
           f"{plural(len(all_articles), 'article')} collected.")
-    print(f"      {plural(duplicates, 'duplicate')} removed, {len(new_articles)} new, "
+    print(f"      {plural(duplicates, 'duplicate')} removed, "
+          f"{filtered_out} filtered out (no matching keywords).")
+    print(f"      {len(new_articles)} new, "
           f"{len(earlier_today)} from earlier today, "
           f"{hidden} hidden (shown on an earlier day).")
     print(f"      Open {OUTPUT_FILE.name} in your browser to read them.")
