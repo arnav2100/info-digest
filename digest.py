@@ -4,6 +4,7 @@ Run it with:  py digest.py
 """
 
 import html
+import json
 import re
 import socket
 import sys
@@ -11,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -19,6 +20,12 @@ from pathlib import Path
 # which folder you run the script from.
 HERE = Path(__file__).parent
 SOURCES_FILE = HERE / "sources.txt"
+SEEN_FILE = HERE / "seen.json"
+
+# Forget articles we saw more than this many days ago, so seen.json
+# doesn't keep growing forever. (Feeds only show recent articles,
+# so an old article won't come back.)
+FORGET_AFTER_DAYS = 60
 
 # How long to wait for a feed before giving up (in seconds).
 TIMEOUT_SECONDS = 15
@@ -139,6 +146,67 @@ def parse_feed(data, url):
     return articles
 
 
+def article_key(article):
+    """Return the ID we use to recognise an article.
+
+    The link is the best ID. If an article has no link, we fall
+    back to its title in lowercase.
+    """
+    return article["link"] or article["title"].lower()
+
+
+def remove_duplicates(articles):
+    """Return the articles with repeats removed (the first copy is kept).
+
+    Two articles count as the same if they have the same link OR
+    the same title. Some sites publish one story in two feeds.
+    """
+    seen_links = set()  # a set is a list that's very fast to search
+    seen_titles = set()
+    unique = []
+    for article in articles:
+        link = article["link"]
+        title = article["title"].lower()
+        if (link and link in seen_links) or (title and title in seen_titles):
+            continue  # already have this one, skip it
+        seen_links.add(link)
+        seen_titles.add(title)
+        unique.append(article)
+    return unique
+
+
+def load_seen():
+    """Read seen.json and return {article ID: date first seen}.
+
+    If the file doesn't exist yet (first run) or is damaged, we
+    start with an empty memory instead of crashing.
+    """
+    if not SEEN_FILE.exists():
+        return {}
+    try:
+        # "utf-8-sig" also reads files that Windows Notepad saved.
+        seen = json.loads(SEEN_FILE.read_text(encoding="utf-8-sig"))
+        if not isinstance(seen, dict):
+            raise ValueError("expected a {...} dictionary")
+        return seen
+    except (ValueError, UnicodeDecodeError) as error:
+        # JSONDecodeError is a kind of ValueError, so this catches it too.
+        print(f"[WARNING] {SEEN_FILE.name} is damaged ({error}). "
+              "Starting with an empty memory.")
+        return {}
+
+
+def save_seen(seen):
+    """Write the memory to seen.json, dropping very old entries."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=FORGET_AFTER_DAYS)
+    kept = {}
+    for key, first_seen in seen.items():
+        date = parse_date(first_seen)
+        if date is None or date >= cutoff:  # keep if recent (or unknown)
+            kept[key] = first_seen
+    SEEN_FILE.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+
+
 def explain_error(error):
     """Turn a Python error into a short message a person can understand.
 
@@ -198,8 +266,27 @@ def main():
         print(f"[OK]    {articles[0]['source']}: {len(articles)} articles")
         all_articles.extend(articles)
 
+    # 1. Remove articles that appear more than once in today's feeds.
+    unique = remove_duplicates(all_articles)
+    duplicates = len(all_articles) - len(unique)
+
+    # 2. Keep only articles we haven't shown on an earlier day.
+    seen = load_seen()
+    new_articles = [a for a in unique if article_key(a) not in seen]
+    already_seen = len(unique) - len(new_articles)
+
+    # 3. Remember the new ones for next time.
+    # (Step 5 will move this so it happens AFTER digest.html is
+    # written. That way, if making the page fails, nothing is lost.)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for article in new_articles:
+        seen[article_key(article)] = now
+    save_seen(seen)
+
     print(f"\nDone: {len(urls)} feeds, {failed} failed, "
           f"{len(all_articles)} articles collected.")
+    print(f"      {duplicates} duplicates removed, "
+          f"{already_seen} already seen, {len(new_articles)} new.")
 
 
 # This line means: only run main() when you start this file directly
