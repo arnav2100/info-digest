@@ -1,8 +1,11 @@
 """Information Digest: collects the latest news from RSS feeds.
 
-Run it with:  py digest.py
+Run it with:        py digest.py
+Show everything:    py digest.py --all    (for testing; ignores seen.json)
+See the options:    py digest.py --help
 """
 
+import argparse
 import html
 import json
 import re
@@ -391,8 +394,13 @@ def format_time(date):
     return f"{local.day} {local:%b}, {local:%H:%M}"
 
 
-def build_html(articles_by_source, today, failed_sites):
-    """Build the whole digest page and return it as one long string."""
+def build_html(articles_by_source, today, failed_sites, sources_checked,
+               show_all=False):
+    """Build the whole digest page and return it as one long string.
+
+    sources_checked: how many feeds were checked (shown when there's
+    nothing new). show_all: True when run with --all (adds a note).
+    """
     total = sum(len(items) for items in articles_by_source.values())
     date_text = f"{today:%A}, {today.day} {today:%B %Y}"  # Monday, 23 November 2026
 
@@ -403,6 +411,13 @@ def build_html(articles_by_source, today, failed_sites):
         f'<a href="#source-{number}">{safe(source)}</a>'
         for number, source in enumerate(articles_by_source, start=1)
     )
+
+    if show_all:
+        parts.append(
+            '<div class="notice">Test view (--all): showing every article '
+            "that matches your keywords, including ones you've already seen."
+            "</div>"
+        )
 
     if failed_sites:
         parts.append(
@@ -437,8 +452,13 @@ def build_html(articles_by_source, today, failed_sites):
             )
         parts.append("</section>")
 
-    stats = (f"{plural(total, 'article')} from "
-             f"{plural(len(articles_by_source), 'source')}")
+    if total == 0:
+        # Nothing to show: say how many sources were checked, so it's
+        # clear the app worked and there just isn't anything new.
+        stats = f"{plural(sources_checked, 'source')} checked, 0 new articles"
+    else:
+        stats = (f"{plural(total, 'article')} from "
+                 f"{plural(len(articles_by_source), 'source')}")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -505,7 +525,17 @@ def explain_error(error):
     return f"unexpected problem: {type(error).__name__}: {error}"
 
 
-def main():
+def main(show_all=False):
+    """Run the whole digest.
+
+    show_all=True (from "py digest.py --all") ignores seen.json: every
+    article that matches your keywords is shown, and seen.json is
+    neither read nor changed. Handy for testing.
+    """
+    if show_all:
+        print("[--all] Test mode: ignoring seen.json and showing every "
+              "matching article. seen.json will not be changed.\n")
+
     # Stop early, with a clear message, if the feed list is missing.
     if not SOURCES_FILE.exists():
         print(f"[ERROR] Can't find {SOURCES_FILE.name}. "
@@ -563,7 +593,8 @@ def main():
     #    - articles first shown earlier TODAY, so running the script
     #      twice in one day doesn't empty the page.
     #    Articles first shown on an earlier day are hidden.
-    seen = load_seen()
+    # With --all we pretend the memory is empty, so everything is "new".
+    seen = {} if show_all else load_seen()
     today = datetime.now().date()  # today's date on your computer
     new_articles = []
     earlier_today = []
@@ -577,17 +608,20 @@ def main():
     hidden = len(on_topic) - len(to_show)
 
     # 4. Build the page and save it as digest.html.
-    page = build_html(group_by_source(to_show), datetime.now(), failed_sites)
+    page = build_html(group_by_source(to_show), datetime.now(), failed_sites,
+                      sources_checked=len(sources), show_all=show_all)
     OUTPUT_FILE.write_text(page, encoding="utf-8")
 
     # 5. Only now, after the page is safely written, remember the new
     # articles. If making the page had failed, they'd still count as
     # new next time, so nothing gets lost. (Articles from earlier today
     # keep their original time, so they still disappear tomorrow.)
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    for article in new_articles:
-        seen[article_key(article)] = now
-    save_seen(seen)
+    # (Skipped with --all, so test runs don't change your memory.)
+    if not show_all:
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for article in new_articles:
+            seen[article_key(article)] = now
+        save_seen(seen)
 
     print(f"\nDone: {plural(len(sources), 'feed')}, {len(failed_sites)} failed, "
           f"{plural(len(all_articles), 'article')} collected.")
@@ -602,4 +636,15 @@ def main():
 # This line means: only run main() when you start this file directly
 # (py digest.py), not when another file imports it.
 if __name__ == "__main__":
-    main()
+    # argparse reads options typed after "py digest.py", like --all.
+    # It also makes "py digest.py --help" print a short guide for free.
+    parser = argparse.ArgumentParser(
+        description="Collect the latest news from your RSS feeds into digest.html."
+    )
+    parser.add_argument(
+        "--all", action="store_true",
+        help="testing: ignore seen.json and show every matching article "
+             "(seen.json is not changed)",
+    )
+    options = parser.parse_args()
+    main(show_all=options.all)
