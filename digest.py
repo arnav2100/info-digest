@@ -506,70 +506,174 @@ def summarize(article):
 # THE WEB PAGE
 # ---------------------------------------------------------------------------
 
+# Your name, for the greeting at the top of the page.
+YOUR_NAME = "Arnav"
+
+# Background colors for cards without a picture. A topic always gets
+# the same gradient, so all "AI" placeholders match each other.
+PLACEHOLDER_GRADIENTS = [
+    ("#0f766e", "#1e3a8a"),  # teal -> deep blue
+    ("#155e75", "#312e81"),  # cyan -> indigo
+    ("#0891b2", "#1e3a8a"),  # sky -> deep blue
+    ("#115e59", "#4c1d95"),  # dark teal -> purple
+    ("#1d4ed8", "#0f766e"),  # blue -> teal
+    ("#0d9488", "#6d28d9"),  # teal -> violet
+]
+
 # The look of the page (CSS), kept in one place so it's easy to tweak.
+# The colors are named at the top (--bg, --teal, ...) and used below.
 PAGE_STYLE = """
   :root {
-    --navy-dark: #081325;
-    --navy: #0b1a33;
-    --navy-light: #13284a;
+    --bg: #0b1a33;
+    --bg-deep: #081325;
+    --surface: #13284a;
     --line: #1f3a63;
     --teal: #14b8a6;
     --teal-light: #5eead4;
+    --chip-bg: rgba(20, 184, 166, 0.14);
     --text: #e6edf6;
     --muted: #93a4bd;
+    --shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    --serif: Georgia, "Times New Roman", serif;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: var(--navy);
+    background: var(--bg);
     color: var(--text);
     font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-    line-height: 1.55;
+    line-height: 1.5;
     overflow-wrap: anywhere;  /* very long words or links can break */
   }
-  header {
-    background: var(--navy-dark);
-    border-bottom: 3px solid var(--teal);
-    padding: 32px 16px 24px;
-  }
-  .wrap { max-width: 860px; margin: 0 auto; padding: 0 16px; }
-  header .wrap { padding: 0; }
-  .eyebrow {
-    color: var(--teal-light); font-size: 0.8rem; font-weight: 600;
-    letter-spacing: 0.12em; text-transform: uppercase; margin: 0;
-  }
-  /* clamp() = shrink the heading on small screens, but never below 1.5rem */
-  h1 { margin: 4px 0 6px; font-size: clamp(1.5rem, 7vw, 2rem); font-weight: 700; }
-  .stats { color: var(--muted); margin: 0; }
-  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-  nav a {
-    color: var(--teal-light); text-decoration: none; font-size: 0.85rem;
-    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
-    max-width: 100%;  /* long names wrap instead of widening the page */
-  }
-  nav a:hover { border-color: var(--teal); background: var(--navy-light); }
-  main { padding: 8px 0 48px; }
-  h2 {
-    font-size: 1.15rem; margin: 36px 0 12px; padding-bottom: 8px;
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+
+  /* ---- Header ---- */
+  .masthead {
+    /* a soft teal glow in the top-left corner over deep navy */
+    background:
+      radial-gradient(900px 260px at 8% -30%, rgba(20, 184, 166, 0.28), transparent 70%),
+      var(--bg-deep);
     border-bottom: 1px solid var(--line);
-    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 36px 0 30px;
   }
-  h2 .count { color: var(--muted); font-size: 0.85rem; font-weight: 400; }
-  .card {
-    background: var(--navy-light); border: 1px solid var(--line);
-    border-left: 3px solid var(--teal); border-radius: 8px;
-    padding: 14px 18px; margin-bottom: 12px;
+  .brand {
+    color: var(--teal-light); font-size: 0.78rem; font-weight: 700;
+    letter-spacing: 0.14em; text-transform: uppercase; margin: 0;
   }
-  .card h3 { margin: 0 0 4px; font-size: 1.05rem; line-height: 1.35; }
-  .card h3 a { color: var(--text); text-decoration: none; }
-  .card h3 a:hover { color: var(--teal-light); text-decoration: underline; }
-  .card time { color: var(--teal-light); font-size: 0.8rem; }
-  .card p { margin: 6px 0 0; color: var(--muted); font-size: 0.95rem; }
+  /* clamp() = shrink on small screens, grow on big ones, within limits */
+  .greeting {
+    font-family: var(--serif); font-size: clamp(1.9rem, 6vw, 3rem);
+    line-height: 1.1; margin: 8px 0 10px;
+  }
+  .greeting .name { color: var(--teal-light); }
+  .summary { color: var(--muted); margin: 0; font-size: 1rem; }
+  .summary strong { color: var(--text); font-weight: 600; }
+  /* "main.wrap" so this wins over the .wrap rule's padding above */
+  main.wrap { padding-top: 28px; padding-bottom: 56px; }
+
+  /* ---- Messages ---- */
   .notice {
     border: 1px solid #7c5a1f; background: #2a2210; color: #f5d48a;
-    border-radius: 8px; padding: 10px 14px; margin-top: 24px; font-size: 0.9rem;
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 20px; font-size: 0.9rem;
   }
-  .empty { text-align: center; color: var(--muted); padding: 64px 0; }
+  .empty { text-align: center; color: var(--muted); padding: 64px 0; font-size: 1.1rem; }
+
+  /* ---- Parts shared by the top story and the cards ---- */
+  .thumb {
+    position: relative; overflow: hidden; aspect-ratio: 16 / 9;
+    background: linear-gradient(135deg, var(--g1), var(--g2));
+  }
+  .thumb img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover;  /* fill the box without stretching the picture */
+    transition: transform 0.45s ease;
+  }
+  /* The topic name shown on the gradient when there's no picture */
+  .thumb .label {
+    position: absolute; inset: 0; display: flex;
+    align-items: center; justify-content: center; text-align: center; padding: 12px;
+    font-family: var(--serif); font-size: 2rem; font-weight: 700;
+    color: rgba(255, 255, 255, 0.92); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+  .chip {
+    background: var(--chip-bg); color: var(--teal-light);
+    font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+    padding: 3px 9px; border-radius: 999px;
+  }
+  .meta {
+    color: var(--muted); font-size: 0.82rem;
+    margin-top: auto; padding-top: 14px;  /* push to the bottom of the card */
+    display: flex; flex-wrap: wrap;
+  }
+  .meta > span + span::before { content: "\\00B7"; margin: 0 7px; opacity: 0.7; }  /* a middle dot between items */
+  .meta .source { color: var(--teal-light); font-weight: 600; }
+
+  /* ---- Top story ---- */
+  .top-story {
+    display: grid; grid-template-columns: 1.35fr 1fr;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 18px; overflow: hidden; margin-bottom: 40px;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  }
+  .top-story .thumb { aspect-ratio: auto; min-height: 340px; }
+  .top-story .body { padding: 30px 32px; display: flex; flex-direction: column; }
+  .kicker {
+    color: var(--teal); font-size: 0.75rem; font-weight: 800;
+    letter-spacing: 0.16em; text-transform: uppercase; margin: 0 0 12px;
+  }
+  .top-story h2 {
+    font-family: var(--serif); font-size: clamp(1.5rem, 3vw, 2.2rem);
+    line-height: 1.15; margin: 0 0 12px; transition: color 0.2s ease;
+  }
+  .top-story p { color: var(--muted); font-size: 1.02rem; margin: 0; }
+  .top-story .byline { color: var(--text); font-size: 0.85rem; margin-top: 14px; }
+
+  /* ---- Grid of cards ---- */
+  .section-title {
+    color: var(--muted); font-size: 0.8rem; font-weight: 700;
+    letter-spacing: 0.14em; text-transform: uppercase; margin: 0 0 14px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+  .card {
+    display: flex; flex-direction: column;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 14px; overflow: hidden;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  }
+  .card .body { padding: 16px 18px 18px; display: flex; flex-direction: column; flex: 1; }
+  .card h3 {
+    font-family: var(--serif); font-size: 1.18rem; line-height: 1.25; margin: 0 0 8px;
+    transition: color 0.2s ease;
+    /* show at most 3 lines, then "..." */
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .card p {
+    color: var(--muted); font-size: 0.92rem; margin: 0;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+
+  /* ---- Hover effects: lift the card, glow the border, zoom the picture ---- */
+  .card:hover, .top-story:hover {
+    transform: translateY(-4px); box-shadow: var(--shadow); border-color: var(--teal);
+  }
+  .card:hover img, .top-story:hover img { transform: scale(1.05); }
+  .card:hover h3, .top-story:hover h2 { color: var(--teal-light); }
+  /* A clear outline when moving through the page with the Tab key */
+  a:focus-visible { outline: 2px solid var(--teal-light); outline-offset: 3px; }
+
+  /* ---- Smaller screens ---- */
+  @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 760px) {
+    .top-story { grid-template-columns: 1fr; }
+    .top-story .thumb { min-height: 0; aspect-ratio: 16 / 9; }
+    .top-story .body { padding: 20px; }
+  }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  /* Respect the "reduce motion" setting some people turn on */
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
   footer {
     color: var(--muted); font-size: 0.8rem; text-align: center;
     border-top: 1px solid var(--line); padding: 20px 16px;
@@ -596,31 +700,130 @@ def plural(count, word):
     return f"{count} {word}" if count == 1 else f"{count} {word}s"
 
 
-def format_time(date):
-    """Show a date like "23 Nov, 21:58" in your computer's time zone."""
+def time_ago(date, now):
+    """Turn a date into friendly text like "2 hours ago"."""
     if date is None:
-        return "Date unknown"
-    local = date.astimezone()  # convert to local time
-    return f"{local.day} {local:%b}, {local:%H:%M}"
+        return ""
+    seconds = (now - date).total_seconds()
+    if seconds < 60:
+        return "just now"
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return f"{plural(minutes, 'minute')} ago"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{plural(hours, 'hour')} ago"
+    days = hours // 24
+    if days == 1:
+        return "yesterday"
+    if days < 7:
+        return f"{days} days ago"
+    local = date.astimezone()
+    return f"{local.day} {local:%b}"  # older than a week: "18 Nov"
 
 
-def build_html(articles_by_source, today, failed_sites, sources_checked,
+def greeting(hour):
+    """Pick a greeting for the time of day (hour is 0-23)."""
+    if 5 <= hour < 12:
+        return "Good morning"
+    if 12 <= hour < 18:
+        return "Good afternoon"
+    return "Good evening"
+
+
+def gradient_for(label):
+    """Pick a placeholder gradient for a label, always the same one."""
+    number = sum(ord(letter) for letter in label)  # turn the text into a number
+    return PLACEHOLDER_GRADIENTS[number % len(PLACEHOLDER_GRADIENTS)]
+
+
+def sort_newest(articles):
+    """Return the articles sorted newest first (no date = last)."""
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted(articles, key=lambda a: a["date"] or oldest, reverse=True)
+
+
+def article_card(article, now, top=False):
+    """Build the HTML for one article: a grid card, or the big top story.
+
+    The whole card is one link, so clicking anywhere on it opens the
+    article in a new tab.
+    """
+    # The placeholder label: the first topic, or the source name.
+    label = article["topics"][0] if article["topics"] else article["source"]
+    start, end = gradient_for(label)
+
+    image = ""
+    if article.get("image"):
+        # loading="lazy": only download the picture when you scroll near it.
+        # onerror: if the picture fails, remove it so the gradient shows.
+        image = (
+            f'<img src="{safe(article["image"])}" alt="" '
+            f'loading="{"eager" if top else "lazy"}" decoding="async" '
+            'referrerpolicy="no-referrer" onerror="this.remove()">'
+        )
+
+    chips = ""
+    if article["topics"]:
+        chips = ('<ul class="chips">'
+                 + "".join(f'<li class="chip">{safe(t)}</li>' for t in article["topics"])
+                 + "</ul>")
+
+    meta = [f'<span class="source">{safe(article["source"])}</span>']
+    when = time_ago(article["date"], now)
+    if when:
+        meta.append(f'<span><time datetime="{article["date"].isoformat()}">{when}</time></span>')
+    if article.get("minutes"):
+        meta.append(f'<span>{article["minutes"]} min read</span>')
+
+    # The top story also shows the author, on its own line.
+    byline = ""
+    if top and article.get("author"):
+        byline = f'<p class="byline">By {safe(article["author"])}</p>'
+
+    heading = "h2" if top else "h3"
+    return (
+        f'<a class="{"top-story" if top else "card"}" href="{safe(web_link(article["link"]) or "#")}" '
+        'target="_blank" rel="noopener noreferrer">'
+        f'<div class="thumb" style="--g1:{start};--g2:{end}">'
+        f'<span class="label">{safe(label)}</span>{image}</div>'
+        '<div class="body">'
+        + ('<p class="kicker">Top story</p>' if top else "")
+        + chips
+        + f'<{heading}>{safe(article["title"]) or "(no title)"}</{heading}>'
+        + f'<p>{safe(summarize(article))}</p>'
+        + byline
+        + f'<div class="meta">{"".join(meta)}</div>'
+        + "</div></a>"
+    )
+
+
+def build_html(articles, now, failed_sites, sources_checked, new_count,
                show_all=False):
     """Build the whole digest page and return it as one long string.
 
+    articles: the articles to show, newest first.
+    now: the current local time (for the greeting and "2 hours ago").
     sources_checked: how many feeds were checked (shown when there's
-    nothing new). show_all: True when run with --all (adds a note).
+    nothing new). new_count: how many of the articles are brand new.
+    show_all: True when run with --all (adds a note).
     """
-    total = sum(len(items) for items in articles_by_source.values())
-    date_text = f"{today:%A}, {today.day} {today:%B %Y}"  # Monday, 23 November 2026
+    total = len(articles)
+    date_text = f"{now:%A}, {now.day} {now:%B %Y}"  # Tuesday, 24 November 2026
+
+    # One-line summary under the greeting.
+    if total == 0:
+        summary = f"{plural(sources_checked, 'source')} checked, 0 new articles"
+    else:
+        source_count = len({a["source"] for a in articles})
+        word = "story" if total == 1 else "stories"  # plural() would say "storys"
+        new = "new " if new_count == total else ""
+        summary = (f"<strong>{total} {new}{word}</strong> "
+                   f"from {plural(source_count, 'source')}")
+        if 0 < new_count < total:
+            summary += f" ({new_count} new)"
 
     parts = []  # we collect pieces of HTML here, then join them at the end
-
-    # Links at the top that jump to each source's section.
-    nav_links = "".join(
-        f'<a href="#source-{number}">{safe(source)}</a>'
-        for number, source in enumerate(articles_by_source, start=1)
-    )
 
     if show_all:
         parts.append(
@@ -628,7 +831,6 @@ def build_html(articles_by_source, today, failed_sites, sources_checked,
             "that matches your keywords, including ones you've already seen."
             "</div>"
         )
-
     if failed_sites:
         parts.append(
             '<div class="notice">Could not load: '
@@ -637,38 +839,18 @@ def build_html(articles_by_source, today, failed_sites, sources_checked,
         )
 
     if total == 0:
-        parts.append(
-            '<p class="empty">No new articles today. Check back tomorrow!</p>'
-        )
-
-    for number, (source, items) in enumerate(articles_by_source.items(), start=1):
-        parts.append(f'<section id="source-{number}">')
-        parts.append(
-            f'<h2>{safe(source)} '
-            f'<span class="count">{plural(len(items), "article")}</span></h2>'
-        )
-        for article in items:
-            link = article["link"]
-            # Only allow normal web links (blocks odd "javascript:" links).
-            if not link.startswith(("http://", "https://")):
-                link = "#"
-            parts.append(
-                '<article class="card">'
-                f'<h3><a href="{safe(link)}" target="_blank" rel="noopener">'
-                f'{safe(article["title"]) or "(no title)"}</a></h3>'
-                f'<time>{format_time(article["date"])}</time>'
-                f'<p>{safe(summarize(article))}</p>'
-                "</article>"
-            )
-        parts.append("</section>")
-
-    if total == 0:
-        # Nothing to show: say how many sources were checked, so it's
-        # clear the app worked and there just isn't anything new.
-        stats = f"{plural(sources_checked, 'source')} checked, 0 new articles"
+        parts.append('<p class="empty">No new articles today. Check back tomorrow!</p>')
     else:
-        stats = (f"{plural(total, 'article')} from "
-                 f"{plural(len(articles_by_source), 'source')}")
+        # The top story: the newest article that has a picture.
+        top = next((a for a in articles if a.get("image")), articles[0])
+        rest = [a for a in articles if a is not top]
+        parts.append(article_card(top, now, top=True))
+        if rest:
+            parts.append('<h2 class="section-title">More stories</h2>')
+            parts.append('<div class="grid">')
+            parts.extend(article_card(a, now) for a in rest)
+            parts.append("</div>")
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -678,37 +860,20 @@ def build_html(articles_by_source, today, failed_sites, sources_checked,
 <style>{PAGE_STYLE}</style>
 </head>
 <body>
-<header>
+<header class="masthead">
   <div class="wrap">
-    <p class="eyebrow">Information Digest</p>
-    <h1>{safe(date_text)}</h1>
-    <p class="stats">{stats}</p>
-    <nav>{nav_links}</nav>
+    <p class="brand">Information Digest</p>
+    <h1 class="greeting">{greeting(now.hour)}, <span class="name">{safe(YOUR_NAME)}</span></h1>
+    <p class="summary">{safe(date_text)} &middot; {summary}</p>
   </div>
 </header>
 <main class="wrap">
 {chr(10).join(parts)}
 </main>
-<footer>Generated at {datetime.now():%H:%M} by digest.py</footer>
+<footer>Generated at {now:%H:%M} by digest.py</footer>
 </body>
 </html>
 """
-
-
-def group_by_source(articles):
-    """Group articles by source, newest first inside each group.
-
-    Returns a dictionary like {"Ars Technica": [article, article, ...]}.
-    Sources keep the order they have in sources.txt.
-    """
-    oldest = datetime.min.replace(tzinfo=timezone.utc)
-    groups = {}
-    for article in articles:
-        groups.setdefault(article["source"], []).append(article)
-    for items in groups.values():
-        # Sort by date, newest first. Articles with no date go last.
-        items.sort(key=lambda a: a["date"] or oldest, reverse=True)
-    return groups
 
 
 def explain_error(error):
@@ -825,8 +990,10 @@ def main(show_all=False):
     add_page_details(to_show)
 
     # 5. Build the page and save it as digest.html.
-    page = build_html(group_by_source(to_show), datetime.now(), failed_sites,
-                      sources_checked=len(sources), show_all=show_all)
+    # .astimezone() adds your time zone, so "2 hours ago" is exact.
+    page = build_html(sort_newest(to_show), datetime.now().astimezone(),
+                      failed_sites, sources_checked=len(sources),
+                      new_count=len(new_articles), show_all=show_all)
     OUTPUT_FILE.write_text(page, encoding="utf-8")
 
     # 6. Only now, after the page is safely written, remember the new
