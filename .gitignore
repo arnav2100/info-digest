@@ -1,0 +1,7 @@
+# Files the app creates itself every time it runs.
+# Git does not need to save them.
+seen.json
+digest.html
+
+# Python's own cache folder
+__pycache__/
