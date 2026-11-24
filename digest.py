@@ -5,6 +5,10 @@ Run it with:  py digest.py
 
 import html
 import re
+import socket
+import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -135,20 +139,67 @@ def parse_feed(data, url):
     return articles
 
 
+def explain_error(error):
+    """Turn a Python error into a short message a person can understand.
+
+    Order matters: HTTPError is a special kind of URLError, so it
+    must be checked first.
+    """
+    if isinstance(error, urllib.error.HTTPError):
+        return f"the website replied with error {error.code} ({error.reason})"
+    if isinstance(error, TimeoutError):
+        return f"no answer after {TIMEOUT_SECONDS} seconds (timed out)"
+    if isinstance(error, urllib.error.URLError):
+        if isinstance(error.reason, socket.gaierror):
+            return "website not found (check the address, or your internet)"
+        if isinstance(error.reason, TimeoutError):
+            return f"no answer after {TIMEOUT_SECONDS} seconds (timed out)"
+        return f"could not connect ({error.reason})"
+    if isinstance(error, ET.ParseError):
+        return "the page downloaded, but it is not a valid RSS/Atom feed"
+    if isinstance(error, ValueError):
+        return "the address in sources.txt doesn't look like a valid URL"
+    # Anything else we didn't expect: show its name and message.
+    return f"unexpected problem: {type(error).__name__}: {error}"
+
+
 def main():
+    # Stop early, with a clear message, if the feed list is missing.
+    if not SOURCES_FILE.exists():
+        print(f"[ERROR] Can't find {SOURCES_FILE.name}. "
+              "Create it with one feed URL per line.")
+        sys.exit(1)
+
     urls = load_sources(SOURCES_FILE)
-    print(f"Found {len(urls)} feeds in sources.txt\n")
+    if not urls:
+        print(f"[ERROR] {SOURCES_FILE.name} has no feed URLs in it.")
+        sys.exit(1)
+
+    print(f"Checking {len(urls)} feeds...\n")
+    all_articles = []
+    failed = 0
 
     for url in urls:
-        data = fetch_feed(url)
-        articles = parse_feed(data, url)
-        print(f"{articles[0]['source']}: {len(articles)} articles")
-        first = articles[0]
-        print(f"  Title:       {first['title']}")
-        print(f"  Link:        {first['link']}")
-        print(f"  Date:        {first['date']}")
-        print(f"  Description: {first['description'][:80]}...")
-        print()
+        # A short name for messages, e.g. "techcrunch.com".
+        site = urllib.parse.urlparse(url).netloc or url
+        # try/except: if anything goes wrong with THIS feed, we print
+        # a message and move on to the next one instead of crashing.
+        try:
+            articles = parse_feed(fetch_feed(url), url)
+        except Exception as error:
+            failed += 1
+            print(f"[ERROR] {site}: {explain_error(error)}")
+            continue  # skip to the next feed
+
+        if not articles:
+            print(f"[WARNING] {site}: the feed worked but had no articles")
+            continue
+
+        print(f"[OK]    {articles[0]['source']}: {len(articles)} articles")
+        all_articles.extend(articles)
+
+    print(f"\nDone: {len(urls)} feeds, {failed} failed, "
+          f"{len(all_articles)} articles collected.")
 
 
 # This line means: only run main() when you start this file directly
