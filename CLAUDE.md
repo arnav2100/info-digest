@@ -1,6 +1,6 @@
 # Information Digest
 
-This is an Information Digest app built by a beginner who is learning engineering, on Windows.
+This is an Information Digest app, built on Windows by a beginner who is learning engineering.
 
 ## Rules
 

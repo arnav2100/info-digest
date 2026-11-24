@@ -148,7 +148,7 @@ def parse_feed(data, url):
 
 
 def article_key(article):
-    """Return the ID we use to recognise an article.
+    """Return the ID we use to recognize an article.
 
     The link is the best ID. If an article has no link, we fall
     back to its title in lowercase.
@@ -169,7 +169,7 @@ def remove_duplicates(articles):
         link = article["link"]
         title = article["title"].lower()
         if (link and link in seen_links) or (title and title in seen_titles):
-            continue  # already have this one, skip it
+            continue  # we already have this one, so skip it
         seen_links.add(link)
         seen_titles.add(title)
         unique.append(article)
@@ -320,6 +320,15 @@ def safe(text):
     return html.escape(text or "")
 
 
+def plural(count, word):
+    """Return the number with the right form of the word.
+
+    plural(1, "article") gives "1 article"
+    plural(5, "article") gives "5 articles"
+    """
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
 def format_time(date):
     """Show a date like "23 Nov, 21:58" in your computer's time zone."""
     if date is None:
@@ -354,10 +363,10 @@ def build_html(articles_by_source, today, failed_sites):
         )
 
     for number, (source, items) in enumerate(articles_by_source.items(), start=1):
-        word = "article" if len(items) == 1 else "articles"
         parts.append(f'<section id="source-{number}">')
         parts.append(
-            f'<h2>{safe(source)} <span class="count">{len(items)} {word}</span></h2>'
+            f'<h2>{safe(source)} '
+            f'<span class="count">{plural(len(items), "article")}</span></h2>'
         )
         for article in items:
             link = article["link"]
@@ -374,13 +383,14 @@ def build_html(articles_by_source, today, failed_sites):
             )
         parts.append("</section>")
 
-    word = "article" if total == 1 else "articles"
+    stats = (f"{plural(total, 'article')} from "
+             f"{plural(len(articles_by_source), 'source')}")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Information Digest - {safe(date_text)}</title>
+<title>Information Digest – {safe(date_text)}</title>
 <style>{PAGE_STYLE}</style>
 </head>
 <body>
@@ -388,14 +398,14 @@ def build_html(articles_by_source, today, failed_sites):
   <div class="wrap">
     <p class="eyebrow">Information Digest</p>
     <h1>{safe(date_text)}</h1>
-    <p class="stats">{total} {word} from {len(articles_by_source)} sources</p>
+    <p class="stats">{stats}</p>
     <nav>{nav_links}</nav>
   </div>
 </header>
 <main class="wrap">
 {chr(10).join(parts)}
 </main>
-<footer>Generated {datetime.now():%H:%M} by digest.py</footer>
+<footer>Generated at {datetime.now():%H:%M} by digest.py</footer>
 </body>
 </html>
 """
@@ -429,7 +439,7 @@ def explain_error(error):
         return f"no answer after {TIMEOUT_SECONDS} seconds (timed out)"
     if isinstance(error, urllib.error.URLError):
         if isinstance(error.reason, socket.gaierror):
-            return "website not found (check the address, or your internet)"
+            return "website not found (check the address or your internet connection)"
         if isinstance(error.reason, TimeoutError):
             return f"no answer after {TIMEOUT_SECONDS} seconds (timed out)"
         return f"could not connect ({error.reason})"
@@ -453,7 +463,7 @@ def main():
         print(f"[ERROR] {SOURCES_FILE.name} has no feed URLs in it.")
         sys.exit(1)
 
-    print(f"Checking {len(urls)} feeds...\n")
+    print(f"Checking {plural(len(urls), 'feed')}...\n")
     all_articles = []
     failed_sites = []
 
@@ -473,7 +483,7 @@ def main():
             print(f"[WARNING] {site}: the feed worked but had no articles")
             continue
 
-        print(f"[OK]    {articles[0]['source']}: {len(articles)} articles")
+        print(f"[OK]    {articles[0]['source']}: {plural(len(articles), 'article')}")
         all_articles.extend(articles)
 
     # 1. Remove articles that appear more than once in today's feeds.
@@ -511,9 +521,9 @@ def main():
         seen[article_key(article)] = now
     save_seen(seen)
 
-    print(f"\nDone: {len(urls)} feeds, {len(failed_sites)} failed, "
-          f"{len(all_articles)} articles collected.")
-    print(f"      {duplicates} duplicates removed, {len(new_articles)} new, "
+    print(f"\nDone: {plural(len(urls), 'feed')}, {len(failed_sites)} failed, "
+          f"{plural(len(all_articles), 'article')} collected.")
+    print(f"      {plural(duplicates, 'duplicate')} removed, {len(new_articles)} new, "
           f"{len(earlier_today)} from earlier today, "
           f"{hidden} hidden (shown on an earlier day).")
     print(f"      Open {OUTPUT_FILE.name} in your browser to read them.")
