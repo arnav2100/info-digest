@@ -533,9 +533,35 @@ PAGE_STYLE = """
     --chip-bg: rgba(20, 184, 166, 0.14);
     --text: #e6edf6;
     --muted: #93a4bd;
+    --on-teal: #042f2b;  /* text on a teal button */
+    --notice-bg: #2a2210;
+    --notice-line: #7c5a1f;
+    --notice-text: #f5d48a;
     --shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
     --serif: Georgia, "Times New Roman", serif;
+    color-scheme: dark;  /* dark scrollbars and search box */
   }
+  /* Light mode: the same names with light colors. The switch in the
+     header adds data-theme="light" to the page to turn this on. */
+  :root[data-theme="light"] {
+    --bg: #f3f6fb;
+    --bg-deep: #ffffff;
+    --surface: #ffffff;
+    --line: #d8e1ed;
+    --teal: #0f766e;
+    --teal-light: #0f766e;
+    --chip-bg: rgba(15, 118, 110, 0.1);
+    --text: #0b1a33;
+    --muted: #52637a;
+    --on-teal: #ffffff;
+    --notice-bg: #fff7e0;
+    --notice-line: #e8c56b;
+    --notice-text: #6b4e0a;
+    --shadow: 0 18px 40px rgba(11, 26, 51, 0.12);
+    color-scheme: light;
+  }
+  /* Anything marked "hidden" (e.g. by a filter) is never shown. */
+  [hidden] { display: none !important; }
   * { box-sizing: border-box; }
   body {
     margin: 0;
@@ -567,6 +593,43 @@ PAGE_STYLE = """
     line-height: 1.1; margin: 8px 0 10px;
   }
   .greeting .name { color: var(--teal-light); }
+  .masthead .wrap { position: relative; }
+
+  /* ---- Dark/light switch (top right of the header) ---- */
+  .theme-toggle {
+    position: absolute; top: 0; right: 16px;
+    width: 42px; height: 42px; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--surface); color: var(--text);
+    display: grid; place-items: center; cursor: pointer;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+  .theme-toggle:hover { border-color: var(--teal); transform: rotate(15deg); }
+  .theme-toggle svg { width: 20px; height: 20px; }
+  /* Show the sun in dark mode (click for light), the moon in light mode */
+  .theme-toggle .moon, [data-theme="light"] .theme-toggle .sun { display: none; }
+  [data-theme="light"] .theme-toggle .moon { display: block; }
+
+  /* ---- Search box and filter buttons ---- */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 26px; }
+  .search {
+    flex: 1 1 240px; max-width: 340px; font: inherit; font-size: 0.95rem;
+    color: var(--text); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 999px; padding: 9px 16px;
+  }
+  .search:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px var(--chip-bg); }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .filters .divider { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  .filter {
+    font: inherit; font-size: 0.85rem; cursor: pointer;
+    color: var(--muted); background: transparent;
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
+    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  }
+  .filter:hover { color: var(--text); border-color: var(--teal); }
+  .filter[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: var(--on-teal); font-weight: 600; }
+  .filter .count { opacity: 0.7; margin-left: 4px; font-size: 0.78rem; }
+  button:focus-visible, .search:focus-visible { outline: 2px solid var(--teal-light); outline-offset: 2px; }
+  .no-match .filter { margin-left: 8px; }
   .summary { color: var(--muted); margin: 0; font-size: 1rem; }
   .summary strong { color: var(--text); font-weight: 600; }
   /* "main.wrap" so this wins over the .wrap rule's padding above */
@@ -574,7 +637,7 @@ PAGE_STYLE = """
 
   /* ---- Messages ---- */
   .notice {
-    border: 1px solid #7c5a1f; background: #2a2210; color: #f5d48a;
+    border: 1px solid var(--notice-line); background: var(--notice-bg); color: var(--notice-text);
     border-radius: 10px; padding: 10px 14px; margin-bottom: 20px; font-size: 0.9rem;
   }
   .empty { text-align: center; color: var(--muted); padding: 64px 0; font-size: 1.1rem; }
@@ -670,7 +733,11 @@ PAGE_STYLE = """
     .top-story .thumb { min-height: 0; aspect-ratio: 16 / 9; }
     .top-story .body { padding: 20px; }
   }
-  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) {
+    .grid { grid-template-columns: 1fr; }
+    .search { max-width: none; }
+    .greeting { padding-right: 52px; }  /* leave room for the switch */
+  }
   /* Respect the "reduce motion" setting some people turn on */
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -679,6 +746,150 @@ PAGE_STYLE = """
     border-top: 1px solid var(--line); padding: 20px 16px;
   }
 """
+
+
+# ---------------------------------------------------------------------------
+# JAVASCRIPT: the small program that runs inside your browser
+# ---------------------------------------------------------------------------
+# Python builds the page once, when you run digest.py. JavaScript runs
+# every time you OPEN the page, so it handles everything interactive.
+# It's plain JavaScript written by hand: nothing to download or install.
+
+# Runs first, before the page is drawn, so a saved light-mode choice
+# applies immediately (no flash of dark colors).
+THEME_SCRIPT = """
+  try {
+    var saved = localStorage.getItem("digest-theme");
+    if (saved) document.documentElement.dataset.theme = saved;
+  } catch (e) {}  // storage can be blocked; then we simply use dark mode
+"""
+
+PAGE_SCRIPT = """
+(function () {
+  var root = document.documentElement;
+
+  // ---- 1. Greeting for the time of day, using your clock right now ----
+  var hour = new Date().getHours();
+  var word = document.getElementById("greeting-word");
+  if (word) {
+    word.textContent = hour >= 5 && hour < 12 ? "Good morning"
+                     : hour >= 12 && hour < 18 ? "Good afternoon"
+                     : "Good evening";
+  }
+
+  // ---- 2. "2 hours ago" times, refreshed every minute ----
+  function timeAgo(date) {
+    var minutes = Math.floor((Date.now() - date) / 60000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return minutes + (minutes === 1 ? " minute ago" : " minutes ago");
+    var hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+    var days = Math.floor(hours / 24);
+    if (days === 1) return "yesterday";
+    if (days < 7) return days + " days ago";
+    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  }
+  function updateTimes() {
+    document.querySelectorAll("time[datetime]").forEach(function (el) {
+      el.textContent = timeAgo(new Date(el.getAttribute("datetime")));
+    });
+  }
+  updateTimes();
+  setInterval(updateTimes, 60000);
+
+  // ---- 3. Dark/light switch, remembered for next time ----
+  var toggle = document.getElementById("theme-toggle");
+  function labelToggle() {
+    var light = root.dataset.theme === "light";
+    toggle.setAttribute("aria-label", light ? "Switch to dark mode" : "Switch to light mode");
+    toggle.title = toggle.getAttribute("aria-label");
+  }
+  if (toggle) {
+    labelToggle();
+    toggle.addEventListener("click", function () {
+      root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+      try { localStorage.setItem("digest-theme", root.dataset.theme); } catch (e) {}
+      labelToggle();
+    });
+  }
+
+  // ---- 4. Filter buttons and search box ----
+  var cards = Array.prototype.slice.call(document.querySelectorAll("[data-card]"));
+  var buttons = Array.prototype.slice.call(document.querySelectorAll(".filter[data-kind]"));
+  var search = document.getElementById("search");
+  var noMatch = document.getElementById("no-match");
+  var moreTitle = document.getElementById("more-title");
+  if (!search) return;  // nothing to filter on an empty page
+  var active = { kind: "all", value: "" };
+
+  function applyFilters() {
+    // Every word you type must appear somewhere in the card's text.
+    var words = search.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    var shown = 0, shownInGrid = 0;
+    cards.forEach(function (card) {
+      var fitsFilter = active.kind === "all"
+        || (active.kind === "topic" && card.dataset.topics.split("|").indexOf(active.value) !== -1)
+        || (active.kind === "source" && card.dataset.source === active.value);
+      var text = card.dataset.text;
+      var fitsSearch = words.every(function (w) { return text.indexOf(w) !== -1; });
+      card.hidden = !(fitsFilter && fitsSearch);
+      if (!card.hidden) {
+        shown++;
+        if (!card.classList.contains("top-story")) shownInGrid++;
+      }
+    });
+    noMatch.hidden = shown > 0;
+    if (moreTitle) moreTitle.hidden = shownInGrid === 0;
+  }
+
+  function choose(kind, value) {
+    active = { kind: kind, value: value };
+    buttons.forEach(function (b) {
+      var on = b.dataset.kind === kind && (b.dataset.value || "") === value;
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    applyFilters();
+  }
+
+  buttons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      // Clicking the active filter again turns it off.
+      var same = active.kind === b.dataset.kind && active.value === (b.dataset.value || "");
+      if (same && b.dataset.kind !== "all") choose("all", "");
+      else choose(b.dataset.kind, b.dataset.value || "");
+    });
+  });
+  search.addEventListener("input", applyFilters);
+  search.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { search.value = ""; applyFilters(); }
+  });
+  // Press "/" anywhere to jump to the search box.
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "/" && document.activeElement !== search) {
+      e.preventDefault();
+      search.focus();
+    }
+  });
+  document.getElementById("clear-filters").addEventListener("click", function () {
+    search.value = "";
+    choose("all", "");
+  });
+})();
+"""
+
+# The sun and moon pictures for the dark/light switch (simple drawings
+# written as SVG, a format for pictures made of lines and circles).
+SUN_ICON = (
+    '<svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4'
+    'M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+)
+MOON_ICON = (
+    '<svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
+)
 
 
 def safe(text):
@@ -781,10 +992,18 @@ def article_card(article, now, top=False):
     if top and article.get("author"):
         byline = f'<p class="byline">By {safe(article["author"])}</p>'
 
+    # Hidden labels ("data-..." attributes) that the filter buttons and
+    # the search box read. data-text is everything the search looks in.
+    search_text = " ".join([article["title"], article["description"],
+                            article["source"], article.get("author", ""),
+                            " ".join(article["topics"])]).lower()
+    labels = (f'data-card data-topics="{safe("|".join(article["topics"]))}" '
+              f'data-source="{safe(article["source"])}" data-text="{safe(search_text)}"')
+
     heading = "h2" if top else "h3"
     return (
         f'<a class="{"top-story" if top else "card"}" href="{safe(web_link(article["link"]) or "#")}" '
-        'target="_blank" rel="noopener noreferrer">'
+        f'target="_blank" rel="noopener noreferrer" {labels}>'
         f'<div class="thumb" style="--g1:{start};--g2:{end}">'
         f'<span class="label">{safe(label)}</span>{image}</div>'
         '<div class="body">'
@@ -798,8 +1017,38 @@ def article_card(article, now, top=False):
     )
 
 
+def filter_buttons(articles, topic_order):
+    """Build the "All" button, one button per topic and one per source.
+
+    Only topics and sources that actually have stories get a button.
+    Topics keep their keywords.txt order; sources are sorted by how
+    many stories they have.
+    """
+    def button(kind, value, text, count, pressed=False):
+        return (f'<button class="filter" type="button" data-kind="{kind}" '
+                f'data-value="{safe(value)}" aria-pressed="{"true" if pressed else "false"}">'
+                f'{safe(text)}<span class="count">{count}</span></button>')
+
+    topic_counts = {}
+    source_counts = {}
+    for a in articles:
+        for t in a["topics"]:
+            topic_counts[t] = topic_counts.get(t, 0) + 1
+        source_counts[a["source"]] = source_counts.get(a["source"], 0) + 1
+
+    parts = [button("all", "", "All", len(articles), pressed=True)]
+    topics_here = [t for t in topic_order if t in topic_counts]
+    if topics_here:
+        parts.append('<span class="divider" aria-hidden="true"></span>')
+        parts += [button("topic", t, t, topic_counts[t]) for t in topics_here]
+    parts.append('<span class="divider" aria-hidden="true"></span>')
+    for source, count in sorted(source_counts.items(), key=lambda kv: -kv[1]):
+        parts.append(button("source", source, source, count))
+    return "".join(parts)
+
+
 def build_html(articles, now, failed_sites, sources_checked, new_count,
-               show_all=False):
+               show_all=False, topic_order=()):
     """Build the whole digest page and return it as one long string.
 
     articles: the articles to show, newest first.
@@ -807,6 +1056,7 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
     sources_checked: how many feeds were checked (shown when there's
     nothing new). new_count: how many of the articles are brand new.
     show_all: True when run with --all (adds a note).
+    topic_order: topic names in keywords.txt order (for the buttons).
     """
     total = len(articles)
     date_text = f"{now:%A}, {now.day} {now:%B %Y}"  # Tuesday, 24 November 2026
@@ -841,12 +1091,25 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
     if total == 0:
         parts.append('<p class="empty">No new articles today. Check back tomorrow!</p>')
     else:
+        # Search box and filter buttons.
+        parts.append(
+            '<div class="toolbar">'
+            '<input id="search" class="search" type="search" '
+            'placeholder="Search stories  ( / )" aria-label="Search stories" autocomplete="off">'
+            f'<div class="filters">{filter_buttons(articles, topic_order)}</div>'
+            "</div>"
+        )
+        # Shown by the JavaScript when a filter or search matches nothing.
+        parts.append(
+            '<p id="no-match" class="empty no-match" hidden>No stories match.'
+            '<button id="clear-filters" class="filter" type="button">Show everything</button></p>'
+        )
         # The top story: the newest article that has a picture.
         top = next((a for a in articles if a.get("image")), articles[0])
         rest = [a for a in articles if a is not top]
         parts.append(article_card(top, now, top=True))
         if rest:
-            parts.append('<h2 class="section-title">More stories</h2>')
+            parts.append('<h2 id="more-title" class="section-title">More stories</h2>')
             parts.append('<div class="grid">')
             parts.extend(article_card(a, now) for a in rest)
             parts.append("</div>")
@@ -857,13 +1120,16 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Information Digest – {safe(date_text)}</title>
+<script>{THEME_SCRIPT}</script>
 <style>{PAGE_STYLE}</style>
 </head>
 <body>
 <header class="masthead">
   <div class="wrap">
+    <button id="theme-toggle" class="theme-toggle" type="button"
+            aria-label="Switch to light mode">{SUN_ICON}{MOON_ICON}</button>
     <p class="brand">Information Digest</p>
-    <h1 class="greeting">{greeting(now.hour)}, <span class="name">{safe(YOUR_NAME)}</span></h1>
+    <h1 class="greeting"><span id="greeting-word">{greeting(now.hour)}</span>, <span class="name">{safe(YOUR_NAME)}</span></h1>
     <p class="summary">{safe(date_text)} &middot; {summary}</p>
   </div>
 </header>
@@ -871,6 +1137,7 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
 {chr(10).join(parts)}
 </main>
 <footer>Generated at {now:%H:%M} by digest.py</footer>
+<script>{PAGE_SCRIPT}</script>
 </body>
 </html>
 """
@@ -993,7 +1260,8 @@ def main(show_all=False):
     # .astimezone() adds your time zone, so "2 hours ago" is exact.
     page = build_html(sort_newest(to_show), datetime.now().astimezone(),
                       failed_sites, sources_checked=len(sources),
-                      new_count=len(new_articles), show_all=show_all)
+                      new_count=len(new_articles), show_all=show_all,
+                      topic_order=list(topics))
     OUTPUT_FILE.write_text(page, encoding="utf-8")
 
     # 6. Only now, after the page is safely written, remember the new
