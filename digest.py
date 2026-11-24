@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 SOURCES_FILE = HERE / "sources.txt"
 SEEN_FILE = HERE / "seen.json"
+OUTPUT_FILE = HERE / "digest.html"
 
 # Forget articles we saw more than this many days ago, so seen.json
 # doesn't keep growing forever. (Feeds only show recent articles,
@@ -207,6 +208,205 @@ def save_seen(seen):
     SEEN_FILE.write_text(json.dumps(kept, indent=2), encoding="utf-8")
 
 
+# ---------------------------------------------------------------------------
+# AI SUMMARIES: THIS IS WHERE THE CLAUDE API WILL GO
+# ---------------------------------------------------------------------------
+def summarize(article):
+    """Return the short text shown under each article on the page.
+
+    For now, this just returns the feed's own description.
+
+    TODO: Claude API summaries go here.
+    In a later step, this function will send the article's title and
+    description to the Claude API and return a short AI-written summary
+    instead. Nothing else in the program needs to change: whatever this
+    function returns is what appears on the page.
+    """
+    return article["description"]
+
+
+# ---------------------------------------------------------------------------
+# THE WEB PAGE
+# ---------------------------------------------------------------------------
+
+# The look of the page (CSS), kept in one place so it's easy to tweak.
+PAGE_STYLE = """
+  :root {
+    --navy-dark: #081325;
+    --navy: #0b1a33;
+    --navy-light: #13284a;
+    --line: #1f3a63;
+    --teal: #14b8a6;
+    --teal-light: #5eead4;
+    --text: #e6edf6;
+    --muted: #93a4bd;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--navy);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    line-height: 1.55;
+    overflow-wrap: anywhere;  /* very long words or links can break */
+  }
+  header {
+    background: var(--navy-dark);
+    border-bottom: 3px solid var(--teal);
+    padding: 32px 16px 24px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 16px; }
+  header .wrap { padding: 0; }
+  .eyebrow {
+    color: var(--teal-light); font-size: 0.8rem; font-weight: 600;
+    letter-spacing: 0.12em; text-transform: uppercase; margin: 0;
+  }
+  /* clamp() = shrink the heading on small screens, but never below 1.5rem */
+  h1 { margin: 4px 0 6px; font-size: clamp(1.5rem, 7vw, 2rem); font-weight: 700; }
+  .stats { color: var(--muted); margin: 0; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  nav a {
+    color: var(--teal-light); text-decoration: none; font-size: 0.85rem;
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
+    max-width: 100%;  /* long names wrap instead of widening the page */
+  }
+  nav a:hover { border-color: var(--teal); background: var(--navy-light); }
+  main { padding: 8px 0 48px; }
+  h2 {
+    font-size: 1.15rem; margin: 36px 0 12px; padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  h2 .count { color: var(--muted); font-size: 0.85rem; font-weight: 400; }
+  .card {
+    background: var(--navy-light); border: 1px solid var(--line);
+    border-left: 3px solid var(--teal); border-radius: 8px;
+    padding: 14px 18px; margin-bottom: 12px;
+  }
+  .card h3 { margin: 0 0 4px; font-size: 1.05rem; line-height: 1.35; }
+  .card h3 a { color: var(--text); text-decoration: none; }
+  .card h3 a:hover { color: var(--teal-light); text-decoration: underline; }
+  .card time { color: var(--teal-light); font-size: 0.8rem; }
+  .card p { margin: 6px 0 0; color: var(--muted); font-size: 0.95rem; }
+  .notice {
+    border: 1px solid #7c5a1f; background: #2a2210; color: #f5d48a;
+    border-radius: 8px; padding: 10px 14px; margin-top: 24px; font-size: 0.9rem;
+  }
+  .empty { text-align: center; color: var(--muted); padding: 64px 0; }
+  footer {
+    color: var(--muted); font-size: 0.8rem; text-align: center;
+    border-top: 1px solid var(--line); padding: 20px 16px;
+  }
+"""
+
+
+def safe(text):
+    """Make text safe to put inside the page.
+
+    Characters like < and & have special meaning in HTML, so a title
+    such as "Use <div> tags" could break the page. escape() swaps them
+    for safe codes (&lt; and &amp;) that still display correctly.
+    """
+    return html.escape(text or "")
+
+
+def format_time(date):
+    """Show a date like "23 Nov, 21:58" in your computer's time zone."""
+    if date is None:
+        return "Date unknown"
+    local = date.astimezone()  # convert to local time
+    return f"{local.day} {local:%b}, {local:%H:%M}"
+
+
+def build_html(articles_by_source, today, failed_sites):
+    """Build the whole digest page and return it as one long string."""
+    total = sum(len(items) for items in articles_by_source.values())
+    date_text = f"{today:%A}, {today.day} {today:%B %Y}"  # Monday, 23 November 2026
+
+    parts = []  # we collect pieces of HTML here, then join them at the end
+
+    # Links at the top that jump to each source's section.
+    nav_links = "".join(
+        f'<a href="#source-{number}">{safe(source)}</a>'
+        for number, source in enumerate(articles_by_source, start=1)
+    )
+
+    if failed_sites:
+        parts.append(
+            '<div class="notice">Could not load: '
+            + safe(", ".join(failed_sites))
+            + ". See the command window for details.</div>"
+        )
+
+    if total == 0:
+        parts.append(
+            '<p class="empty">No new articles today. Check back tomorrow!</p>'
+        )
+
+    for number, (source, items) in enumerate(articles_by_source.items(), start=1):
+        word = "article" if len(items) == 1 else "articles"
+        parts.append(f'<section id="source-{number}">')
+        parts.append(
+            f'<h2>{safe(source)} <span class="count">{len(items)} {word}</span></h2>'
+        )
+        for article in items:
+            link = article["link"]
+            # Only allow normal web links (blocks odd "javascript:" links).
+            if not link.startswith(("http://", "https://")):
+                link = "#"
+            parts.append(
+                '<article class="card">'
+                f'<h3><a href="{safe(link)}" target="_blank" rel="noopener">'
+                f'{safe(article["title"]) or "(no title)"}</a></h3>'
+                f'<time>{format_time(article["date"])}</time>'
+                f'<p>{safe(summarize(article))}</p>'
+                "</article>"
+            )
+        parts.append("</section>")
+
+    word = "article" if total == 1 else "articles"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Information Digest - {safe(date_text)}</title>
+<style>{PAGE_STYLE}</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <p class="eyebrow">Information Digest</p>
+    <h1>{safe(date_text)}</h1>
+    <p class="stats">{total} new {word} from {len(articles_by_source)} sources</p>
+    <nav>{nav_links}</nav>
+  </div>
+</header>
+<main class="wrap">
+{chr(10).join(parts)}
+</main>
+<footer>Generated {datetime.now():%H:%M} by digest.py</footer>
+</body>
+</html>
+"""
+
+
+def group_by_source(articles):
+    """Group articles by source, newest first inside each group.
+
+    Returns a dictionary like {"Ars Technica": [article, article, ...]}.
+    Sources keep the order they have in sources.txt.
+    """
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    groups = {}
+    for article in articles:
+        groups.setdefault(article["source"], []).append(article)
+    for items in groups.values():
+        # Sort by date, newest first. Articles with no date go last.
+        items.sort(key=lambda a: a["date"] or oldest, reverse=True)
+    return groups
+
+
 def explain_error(error):
     """Turn a Python error into a short message a person can understand.
 
@@ -245,7 +445,7 @@ def main():
 
     print(f"Checking {len(urls)} feeds...\n")
     all_articles = []
-    failed = 0
+    failed_sites = []
 
     for url in urls:
         # A short name for messages, e.g. "techcrunch.com".
@@ -255,7 +455,7 @@ def main():
         try:
             articles = parse_feed(fetch_feed(url), url)
         except Exception as error:
-            failed += 1
+            failed_sites.append(site)
             print(f"[ERROR] {site}: {explain_error(error)}")
             continue  # skip to the next feed
 
@@ -275,18 +475,23 @@ def main():
     new_articles = [a for a in unique if article_key(a) not in seen]
     already_seen = len(unique) - len(new_articles)
 
-    # 3. Remember the new ones for next time.
-    # (Step 5 will move this so it happens AFTER digest.html is
-    # written. That way, if making the page fails, nothing is lost.)
+    # 3. Build the page and save it as digest.html.
+    page = build_html(group_by_source(new_articles), datetime.now(), failed_sites)
+    OUTPUT_FILE.write_text(page, encoding="utf-8")
+
+    # 4. Only now, after the page is safely written, remember the new
+    # articles. If making the page had failed, they'd still count as
+    # new next time, so nothing gets lost.
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for article in new_articles:
         seen[article_key(article)] = now
     save_seen(seen)
 
-    print(f"\nDone: {len(urls)} feeds, {failed} failed, "
+    print(f"\nDone: {len(urls)} feeds, {len(failed_sites)} failed, "
           f"{len(all_articles)} articles collected.")
     print(f"      {duplicates} duplicates removed, "
           f"{already_seen} already seen, {len(new_articles)} new.")
+    print(f"      Open {OUTPUT_FILE.name} in your browser to read them.")
 
 
 # This line means: only run main() when you start this file directly
