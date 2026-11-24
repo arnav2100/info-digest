@@ -6,6 +6,7 @@ See the options:    py digest.py --help
 """
 
 import argparse
+import concurrent.futures
 import html
 import json
 import re
@@ -17,6 +18,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 # The folder this script lives in, so files are found no matter
@@ -26,6 +28,9 @@ SOURCES_FILE = HERE / "sources.txt"
 KEYWORDS_FILE = HERE / "keywords.txt"
 SEEN_FILE = HERE / "seen.json"
 OUTPUT_FILE = HERE / "digest.html"
+# Remembers what we found on each article's own web page (its main
+# image and word count), so each page only has to be visited once.
+PAGE_CACHE_FILE = HERE / "page_cache.json"
 
 # Forget articles we saw more than this many days ago, so seen.json
 # doesn't keep growing forever. (Feeds only show recent articles,
@@ -42,9 +47,24 @@ USER_AGENT = "InfoDigest/0.1 (personal news reader)"
 # Longest description we keep, in characters.
 MAX_DESCRIPTION = 250
 
-# Atom feeds put their tags in a "namespace" (a kind of label).
-# This short name lets us write "atom:entry" instead of the long URL.
+# Reading speed used for "4 min read" (an average adult reads ~230).
+WORDS_PER_MINUTE = 230
+
+# If a feed gives us fewer words than this, it's probably only a
+# teaser, so we count the words on the article's own page instead.
+TEASER_WORDS = 400
+
+# How many article pages to download at the same time, and the
+# largest page we'll download (bigger pages are cut off).
+PAGE_WORKERS = 6
+MAX_PAGE_BYTES = 3_000_000
+
+# Feeds put some tags in a "namespace" (a kind of label). These short
+# names let us write "atom:entry" instead of the long URL.
 ATOM = {"atom": "http://www.w3.org/2005/Atom"}
+MEDIA = "{http://search.yahoo.com/mrss/}"  # images: <media:content>
+CONTENT = "{http://purl.org/rss/1.0/modules/content/}encoded"  # full text
+DC_CREATOR = "{http://purl.org/dc/elements/1.1/}creator"  # the author
 
 
 def read_list(path):
@@ -84,33 +104,43 @@ def make_keyword_pattern(keywords):
     - Whole words only: "AI" matches "AI tools" but NOT "said" or "email".
     - An optional "s" at the end: "LLM" also matches "LLMs".
     - Uppercase and lowercase are treated the same.
-    Returns None if there are no keywords (meaning: don't filter).
     """
-    if not keywords:
-        return None
     # re.escape() makes sure symbols in a keyword (like "C++") are
     # searched for literally. "|" means "or" in a pattern.
     options = "|".join(re.escape(word) for word in keywords)
     return re.compile(rf"\b(?:{options})s?\b", re.IGNORECASE)
 
 
-def load_keywords(path):
-    """Read keywords.txt and return a search pattern (or None for no filter)."""
+def load_topics(path):
+    """Read keywords.txt and return {topic name: search pattern}.
+
+    A line can be a topic with its keywords:   AI: AI, LLM, Claude
+    or a single keyword, which is its own topic:   robotics
+    An empty result ({}) means: no filter, keep every article.
+    """
     if not path.exists():
         print(f"[WARNING] {path.name} not found, so all articles are kept.")
-        return None
-    keywords = read_list(path)
-    if not keywords:
+        return {}
+    keywords_by_topic = {}
+    for line in read_list(path):
+        if ":" in line:
+            topic, _, words = line.partition(":")
+            words = [w.strip() for w in words.split(",") if w.strip()]
+        else:
+            topic, words = line, [line]
+        topic = topic.strip()
+        if topic and words:
+            keywords_by_topic.setdefault(topic, []).extend(words)
+    if not keywords_by_topic:
         print(f"[WARNING] {path.name} has no keywords, so all articles are kept.")
-    return make_keyword_pattern(keywords)
+    return {topic: make_keyword_pattern(words)
+            for topic, words in keywords_by_topic.items()}
 
 
-def matches_keywords(article, pattern):
-    """True if the article's title or description mentions a keyword."""
-    if pattern is None:
-        return True  # no filter: keep everything
+def find_topics(article, topics):
+    """Return the list of topics an article's title or description mentions."""
     text = article["title"] + " " + article["description"]
-    return pattern.search(text) is not None
+    return [topic for topic, pattern in topics.items() if pattern.search(text)]
 
 
 def fetch_feed(url):
@@ -120,6 +150,53 @@ def fetch_feed(url):
         return response.read()
 
 
+def plain_text(text):
+    """Remove HTML tags and codes like &amp; and return plain text."""
+    if not text:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", text)  # remove anything like <...>
+    text = html.unescape(text)  # &amp; becomes &, and so on
+    return " ".join(text.split())  # squash extra spaces and newlines
+
+
+def count_words(text):
+    """Count the words in some text (HTML tags are ignored)."""
+    return len(plain_text(text).split())
+
+
+def web_link(url):
+    """Return the URL if it's a normal web address, otherwise ""."""
+    url = (url or "").strip()
+    return url if url.startswith(("http://", "https://")) else ""
+
+
+def find_feed_image(item, html_text):
+    """Look for an article image inside a feed item.
+
+    Feeds put pictures in different places, so we try them in order:
+    <media:content>, <media:thumbnail>, <enclosure>, and finally the
+    first <img> inside the article's text. Returns "" if none.
+    """
+    # .iter() also looks inside <media:group> wrappers.
+    for media in item.iter(MEDIA + "content"):
+        kind = (media.get("medium") or media.get("type") or "").lower()
+        url = media.get("url", "")
+        if kind.startswith("image") or re.search(r"\.(jpe?g|png|webp|gif)\b", url, re.I):
+            if web_link(url):
+                return web_link(url)
+    for thumb in item.iter(MEDIA + "thumbnail"):
+        if web_link(thumb.get("url")):
+            return web_link(thumb.get("url"))
+    for tag in ("enclosure", "{http://www.w3.org/2005/Atom}link"):
+        for enclosure in item.findall(tag):
+            if (enclosure.get("type") or "").startswith("image"):
+                url = enclosure.get("url") or enclosure.get("href")
+                if web_link(url):
+                    return web_link(url)
+    match = re.search(r"""<img[^>]+src=["']([^"']+)""", html_text or "", re.I)
+    return web_link(html.unescape(match.group(1))) if match else ""
+
+
 def clean_text(text):
     """Turn a messy description into short, plain text.
 
@@ -127,11 +204,7 @@ def clean_text(text):
     like &amp; in descriptions. We remove the tags, turn the codes
     back into normal characters, and shorten the result.
     """
-    if not text:
-        return ""
-    text = re.sub(r"<[^>]+>", " ", text)  # remove anything like <...>
-    text = html.unescape(text)  # &amp; becomes &, and so on
-    text = " ".join(text.split())  # squash extra spaces and newlines
+    text = plain_text(text)
     if len(text) > MAX_DESCRIPTION:
         # Cut at the last space so we don't chop a word in half.
         text = text[:MAX_DESCRIPTION].rsplit(" ", 1)[0] + "..."
@@ -166,7 +239,9 @@ def parse_feed(data, url):
     """Read a feed's XML and return a list of articles.
 
     Each article is a dictionary with: title, link, source, date,
-    description. Works with both RSS and Atom feeds.
+    description, author, image (a picture URL or ""), and words (how
+    long the text in the feed is, or None if the feed has no full text).
+    Works with both RSS and Atom feeds.
     """
     root = ET.fromstring(data)
     articles = []
@@ -176,6 +251,8 @@ def parse_feed(data, url):
         source = root.findtext("atom:title", default=url, namespaces=ATOM)
         for entry in root.findall("atom:entry", ATOM):
             link_tag = entry.find("atom:link", ATOM)
+            summary = entry.findtext("atom:summary", "", ATOM)
+            content = entry.findtext("atom:content", "", ATOM)
             articles.append({
                 "title": clean_text(entry.findtext("atom:title", "", ATOM)),
                 "link": link_tag.get("href", "") if link_tag is not None else "",
@@ -184,24 +261,157 @@ def parse_feed(data, url):
                     entry.findtext("atom:published", "", ATOM)
                     or entry.findtext("atom:updated", "", ATOM)
                 ),
-                "description": clean_text(
-                    entry.findtext("atom:summary", "", ATOM)
-                    or entry.findtext("atom:content", "", ATOM)
-                ),
+                "description": clean_text(summary or content),
+                "author": entry.findtext("atom:author/atom:name", "", ATOM).strip(),
+                "image": find_feed_image(entry, content + summary),
+                "words": count_words(content) if content else None,
             })
     else:
         # --- RSS feed ---
         source = root.findtext("channel/title", default=url)
         for item in root.findall("channel/item"):
+            description = item.findtext("description", "")
+            content = item.findtext(CONTENT, "")  # full text, if the feed has it
             articles.append({
                 "title": clean_text(item.findtext("title", "")),
                 "link": item.findtext("link", "").strip(),
                 "source": source.strip(),
                 "date": parse_date(item.findtext("pubDate", "")),
-                "description": clean_text(item.findtext("description", "")),
+                "description": clean_text(description),
+                "author": item.findtext(DC_CREATOR, "").strip(),
+                "image": find_feed_image(item, content + description),
+                "words": count_words(content) if content else None,
             })
 
     return articles
+
+
+# ---------------------------------------------------------------------------
+# ARTICLE PAGES: images and reading time the feed didn't give us
+# ---------------------------------------------------------------------------
+class PageReader(HTMLParser):
+    """Reads an article's web page and notes two things:
+
+    - image: the page's main picture. News sites list it in a tag like
+      <meta property="og:image" content="https://...jpg"> so that
+      social media can show a preview.
+    - words: how many words are in the page's paragraphs (<p> tags),
+      which is roughly the length of the article.
+    """
+
+    def __init__(self):
+        super().__init__()  # set up the built-in HTMLParser first
+        self.image = ""
+        self.words = 0
+        self.in_paragraph = 0  # are we inside a <p> right now?
+        self.in_script = 0  # are we inside <script> or <style>?
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)  # [("name", "value"), ...] -> {"name": "value"}
+        if tag == "meta" and not self.image:
+            kind = attrs.get("property") or attrs.get("name") or ""
+            if kind in ("og:image", "twitter:image"):
+                self.image = attrs.get("content") or ""
+        elif tag == "p":
+            self.in_paragraph += 1
+        elif tag in ("script", "style"):
+            self.in_script += 1
+
+    def handle_endtag(self, tag):
+        if tag == "p" and self.in_paragraph:
+            self.in_paragraph -= 1
+        elif tag in ("script", "style") and self.in_script:
+            self.in_script -= 1
+
+    def handle_data(self, data):
+        if self.in_paragraph and not self.in_script:
+            self.words += len(data.split())
+
+
+def fetch_page_info(url):
+    """Download one article page and return {"image": ..., "words": ...}."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        charset = response.headers.get_content_charset() or "utf-8"
+        page = response.read(MAX_PAGE_BYTES).decode(charset, errors="replace")
+    reader = PageReader()
+    reader.feed(page)
+    # The image address can be relative (like "/img/a.jpg"), so we
+    # join it to the page's address to get a full link.
+    image = web_link(urllib.parse.urljoin(url, html.unescape(reader.image)))
+    return {"image": image, "words": reader.words}
+
+
+def needs_page_lookup(article):
+    """True if the feed didn't give us an image or the full text."""
+    return not article["image"] or (article["words"] or 0) < TEASER_WORDS
+
+
+def load_page_cache():
+    """Read page_cache.json ({link: {"image", "words", "fetched"}})."""
+    if not PAGE_CACHE_FILE.exists():
+        return {}
+    try:
+        cache = json.loads(PAGE_CACHE_FILE.read_text(encoding="utf-8-sig"))
+        return cache if isinstance(cache, dict) else {}
+    except (ValueError, UnicodeDecodeError):
+        print(f"[WARNING] {PAGE_CACHE_FILE.name} is damaged. Starting a new one.")
+        return {}
+
+
+def save_page_cache(cache):
+    """Write page_cache.json, forgetting entries older than FORGET_AFTER_DAYS."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=FORGET_AFTER_DAYS)
+    kept = {link: info for link, info in cache.items()
+            if (parse_date(info.get("fetched")) or cutoff) >= cutoff}
+    PAGE_CACHE_FILE.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+
+
+def add_page_details(articles):
+    """Fill in missing images and reading times from the article pages.
+
+    Pages we've visited before come from page_cache.json. New ones are
+    downloaded several at a time (PAGE_WORKERS), which is much faster
+    than one by one. A page that fails is simply skipped: its card
+    gets a placeholder instead of an image.
+    """
+    cache = load_page_cache()
+    wanted = [a for a in articles if web_link(a["link"]) and needs_page_lookup(a)]
+    to_fetch = list({a["link"] for a in wanted if a["link"] not in cache})
+    failed = 0
+
+    if to_fetch:
+        print(f"\nLooking up {plural(len(to_fetch), 'article page')} "
+              "for images and reading times...")
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        # A "thread pool" is a team of helpers that each download
+        # one page at a time, all working at once.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=PAGE_WORKERS) as pool:
+            jobs = {pool.submit(fetch_page_info, link): link for link in to_fetch}
+            for job in concurrent.futures.as_completed(jobs):
+                link = jobs[job]
+                try:
+                    cache[link] = {**job.result(), "fetched": now}
+                except Exception:
+                    failed += 1  # not saved, so we'll try again next run
+        if failed:
+            print(f"[WARNING] {plural(failed, 'article page')} could not be "
+                  "loaded. Those cards will use a placeholder.")
+        save_page_cache(cache)
+
+    for article in articles:
+        info = cache.get(article["link"])
+        if info:
+            if not article["image"]:
+                article["image"] = info.get("image", "")
+            # Use the page's word count if it's longer than the feed's.
+            if info.get("words", 0) > (article["words"] or 0):
+                article["words"] = info["words"]
+        words = article["words"]
+        # Round to the nearest minute, but never show "0 min read".
+        article["minutes"] = max(1, round(words / WORDS_PER_MINUTE)) if words else None
+
+    return len(to_fetch) - failed, failed
 
 
 def article_key(article):
@@ -547,7 +757,7 @@ def main(show_all=False):
         print(f"[ERROR] {SOURCES_FILE.name} has no feed URLs in it.")
         sys.exit(1)
 
-    keyword_pattern = load_keywords(KEYWORDS_FILE)
+    topics = load_topics(KEYWORDS_FILE)
 
     print(f"Checking {plural(len(sources), 'feed')}...\n")
     all_articles = []
@@ -585,7 +795,11 @@ def main(show_all=False):
     # 2. Keep only articles about topics in keywords.txt.
     # (Filtered-out articles are NOT added to seen.json, so if you add
     # a keyword later, matching articles can still show up.)
-    on_topic = [a for a in unique if matches_keywords(a, keyword_pattern)]
+    # Each article gets a list of its topics, e.g. ["AI", "Data"].
+    for article in unique:
+        article["topics"] = find_topics(article, topics)
+    # No topics in keywords.txt means no filter: keep everything.
+    on_topic = [a for a in unique if a["topics"] or not topics]
     filtered_out = len(unique) - len(on_topic)
 
     # 3. Decide what goes on today's page:
@@ -607,12 +821,15 @@ def main(show_all=False):
     to_show = new_articles + earlier_today
     hidden = len(on_topic) - len(to_show)
 
-    # 4. Build the page and save it as digest.html.
+    # 4. Fill in images and reading times for the articles we'll show.
+    add_page_details(to_show)
+
+    # 5. Build the page and save it as digest.html.
     page = build_html(group_by_source(to_show), datetime.now(), failed_sites,
                       sources_checked=len(sources), show_all=show_all)
     OUTPUT_FILE.write_text(page, encoding="utf-8")
 
-    # 5. Only now, after the page is safely written, remember the new
+    # 6. Only now, after the page is safely written, remember the new
     # articles. If making the page had failed, they'd still count as
     # new next time, so nothing gets lost. (Articles from earlier today
     # keep their original time, so they still disappear tomorrow.)
