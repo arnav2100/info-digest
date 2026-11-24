@@ -3,12 +3,32 @@
 Run it with:  py digest.py
 """
 
+import html
+import re
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 # The folder this script lives in, so files are found no matter
 # which folder you run the script from.
 HERE = Path(__file__).parent
 SOURCES_FILE = HERE / "sources.txt"
+
+# How long to wait for a feed before giving up (in seconds).
+TIMEOUT_SECONDS = 15
+
+# Some websites block programs that don't say who they are,
+# so we send a simple name with every request.
+USER_AGENT = "InfoDigest/0.1 (personal news reader)"
+
+# Longest description we keep, in characters.
+MAX_DESCRIPTION = 250
+
+# Atom feeds put their tags in a "namespace" (a kind of label).
+# This short name lets us write "atom:entry" instead of the long URL.
+ATOM = {"atom": "http://www.w3.org/2005/Atom"}
 
 
 def load_sources(path):
@@ -24,11 +44,111 @@ def load_sources(path):
     return urls
 
 
+def fetch_feed(url):
+    """Download a feed and return its raw contents (bytes)."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        return response.read()
+
+
+def clean_text(text):
+    """Turn a messy description into short, plain text.
+
+    Feeds often include HTML tags (like <p> or <img>) and codes
+    like &amp; in descriptions. We remove the tags, turn the codes
+    back into normal characters, and shorten the result.
+    """
+    if not text:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", text)  # remove anything like <...>
+    text = html.unescape(text)  # &amp; becomes &, and so on
+    text = " ".join(text.split())  # squash extra spaces and newlines
+    if len(text) > MAX_DESCRIPTION:
+        # Cut at the last space so we don't chop a word in half.
+        text = text[:MAX_DESCRIPTION].rsplit(" ", 1)[0] + "..."
+    return text
+
+
+def parse_date(text):
+    """Turn a date written in a feed into a Python datetime.
+
+    RSS dates look like  "Mon, 23 Nov 2026 09:15:00 +0000".
+    Atom dates look like "2026-11-23T09:15:00Z".
+    If the date can't be read, we return None.
+    """
+    if not text:
+        return None
+    text = text.strip()
+    try:
+        date = parsedate_to_datetime(text)  # RSS style
+    except (TypeError, ValueError):
+        try:
+            date = datetime.fromisoformat(text)  # Atom style
+        except ValueError:
+            return None
+    # Some dates have no time zone. Treat them as UTC so that
+    # all dates can be compared and sorted together.
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=timezone.utc)
+    return date
+
+
+def parse_feed(data, url):
+    """Read a feed's XML and return a list of articles.
+
+    Each article is a dictionary with: title, link, source, date,
+    description. Works with both RSS and Atom feeds.
+    """
+    root = ET.fromstring(data)
+    articles = []
+
+    if root.tag == "{http://www.w3.org/2005/Atom}feed":
+        # --- Atom feed ---
+        source = root.findtext("atom:title", default=url, namespaces=ATOM)
+        for entry in root.findall("atom:entry", ATOM):
+            link_tag = entry.find("atom:link", ATOM)
+            articles.append({
+                "title": clean_text(entry.findtext("atom:title", "", ATOM)),
+                "link": link_tag.get("href", "") if link_tag is not None else "",
+                "source": source.strip(),
+                "date": parse_date(
+                    entry.findtext("atom:published", "", ATOM)
+                    or entry.findtext("atom:updated", "", ATOM)
+                ),
+                "description": clean_text(
+                    entry.findtext("atom:summary", "", ATOM)
+                    or entry.findtext("atom:content", "", ATOM)
+                ),
+            })
+    else:
+        # --- RSS feed ---
+        source = root.findtext("channel/title", default=url)
+        for item in root.findall("channel/item"):
+            articles.append({
+                "title": clean_text(item.findtext("title", "")),
+                "link": item.findtext("link", "").strip(),
+                "source": source.strip(),
+                "date": parse_date(item.findtext("pubDate", "")),
+                "description": clean_text(item.findtext("description", "")),
+            })
+
+    return articles
+
+
 def main():
     urls = load_sources(SOURCES_FILE)
-    print(f"Found {len(urls)} feeds in sources.txt:")
+    print(f"Found {len(urls)} feeds in sources.txt\n")
+
     for url in urls:
-        print("  -", url)
+        data = fetch_feed(url)
+        articles = parse_feed(data, url)
+        print(f"{articles[0]['source']}: {len(articles)} articles")
+        first = articles[0]
+        print(f"  Title:       {first['title']}")
+        print(f"  Link:        {first['link']}")
+        print(f"  Date:        {first['date']}")
+        print(f"  Description: {first['description'][:80]}...")
+        print()
 
 
 # This line means: only run main() when you start this file directly
