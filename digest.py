@@ -59,8 +59,20 @@ def read_list(path):
 
 
 def load_sources(path):
-    """Read the feed list and return the URLs."""
-    return read_list(path)
+    """Read the feed list and return a list of (name, URL) pairs.
+
+    Each line is either    Short Name | https://...
+    or just                https://...
+    In the second case the name is "" (empty), which means: use the
+    name the feed gives itself.
+    """
+    sources = []
+    for line in read_list(path):
+        # rpartition splits at the LAST "|": what's before it is the
+        # name, what's after it is the URL.
+        name, bar, url = line.rpartition("|")
+        sources.append((name.strip(), url.strip()))
+    return sources
 
 
 def make_keyword_pattern(keywords):
@@ -500,20 +512,21 @@ def main():
               "Create it with one feed URL per line.")
         sys.exit(1)
 
-    urls = load_sources(SOURCES_FILE)
-    if not urls:
+    sources = load_sources(SOURCES_FILE)
+    if not sources:
         print(f"[ERROR] {SOURCES_FILE.name} has no feed URLs in it.")
         sys.exit(1)
 
     keyword_pattern = load_keywords(KEYWORDS_FILE)
 
-    print(f"Checking {plural(len(urls), 'feed')}...\n")
+    print(f"Checking {plural(len(sources), 'feed')}...\n")
     all_articles = []
     failed_sites = []
 
-    for url in urls:
-        # A short name for messages, e.g. "techcrunch.com".
-        site = urllib.parse.urlparse(url).netloc or url
+    for name, url in sources:
+        # A name for messages: your short name if you gave one,
+        # otherwise the website's address, e.g. "techcrunch.com".
+        site = name or urllib.parse.urlparse(url).netloc or url
         # try/except: if anything goes wrong with THIS feed, we print
         # a message and move on to the next one instead of crashing.
         try:
@@ -526,6 +539,11 @@ def main():
         if not articles:
             print(f"[WARNING] {site}: the feed worked but had no articles")
             continue
+
+        # Use your short name from sources.txt, if you gave one.
+        if name:
+            for article in articles:
+                article["source"] = name
 
         print(f"[OK]    {articles[0]['source']}: {plural(len(articles), 'article')}")
         all_articles.extend(articles)
@@ -571,7 +589,7 @@ def main():
         seen[article_key(article)] = now
     save_seen(seen)
 
-    print(f"\nDone: {plural(len(urls), 'feed')}, {len(failed_sites)} failed, "
+    print(f"\nDone: {plural(len(sources), 'feed')}, {len(failed_sites)} failed, "
           f"{plural(len(all_articles), 'article')} collected.")
     print(f"      {plural(duplicates, 'duplicate')} removed, "
           f"{filtered_out} filtered out (no matching keywords).")

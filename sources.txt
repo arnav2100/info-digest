@@ -1,12 +1,13 @@
 # RSS feeds for the Information Digest.
-# Put one feed address (URL) per line.
+# Put one feed per line, written as:   Short Name | feed address (URL)
+# The name is optional. If a line has only the address, the page
+# uses the name the feed gives itself.
 # Lines that start with # are comments and are ignored.
 
-# Ars Technica - general tech news
-https://feeds.arstechnica.com/arstechnica/index
+# General tech news
+Ars Technica | https://feeds.arstechnica.com/arstechnica/index
 
-# TechCrunch - AI section
-https://techcrunch.com/category/artificial-intelligence/feed/
+# TechCrunch's AI section
+TechCrunch AI | https://techcrunch.com/category/artificial-intelligence/feed/
 
-# MIT Technology Review
-https://www.technologyreview.com/feed/
+MIT Technology Review | https://www.technologyreview.com/feed/
