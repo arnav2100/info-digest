@@ -7,6 +7,7 @@ See the options:    py digest.py --help
 
 import argparse
 import concurrent.futures
+import difflib
 import html
 import json
 import re
@@ -425,23 +426,108 @@ def article_key(article):
     return article["link"] or article["title"].lower()
 
 
+# Little words that don't change what a headline is about. We ignore
+# them, so "...for the first time" and "...for first time" look the same.
+SMALL_WORDS = {
+    "a", "an", "the", "and", "or", "but", "of", "for", "to", "in", "on",
+    "at", "by", "with", "from", "as", "is", "are", "was", "were", "be",
+    "it", "its", "this", "that",
+}
+
+# How alike two cleaned headlines must be (0 = nothing alike, 1 = exactly
+# the same) to count as the same story. 0.85 means "about 85% the same".
+SIMILAR_ENOUGH = 0.85
+
+# Very short headlines ("Live updates") match each other too easily, so
+# we only compare "similar" headlines when they have at least this many
+# words left after cleaning. (Exact matches always count.)
+MIN_WORDS_TO_COMPARE = 4
+
+
+def clean_headline(title):
+    """Make a headline easy to compare with other headlines.
+
+    "U.S. air passengers top 3 million for the first time!"
+    becomes "us air passengers top 3 million first time":
+    lowercase, no punctuation, no small words.
+    """
+    text = re.sub(r"[^\w\s]", "", title.lower())  # drop anything that isn't a letter, digit or space
+    words = [word for word in text.split() if word not in SMALL_WORDS]
+    return " ".join(words)
+
+
+def website(link):
+    """Return the website part of a link, e.g. "theolympian.com"."""
+    site = urllib.parse.urlparse(link).netloc.lower()
+    return site.removeprefix("www.")
+
+
+def article_number(link):
+    """Return the article number in a link, or "" if there isn't one.
+
+    Some news groups publish one story on many of their websites with
+    the same number, e.g. .../article318316577.html. We look for a run
+    of 6 or more digits in the link's path (short numbers like the year
+    "2026" are too common to mean anything).
+    """
+    path = urllib.parse.urlparse(link).path
+    numbers = re.findall(r"\d{6,}", path)
+    return max(numbers, key=len) if numbers else ""
+
+
+def same_story(a, b):
+    """Decide if two articles are the same story. Each one is a small
+    dictionary made by remove_duplicates() with: link, site, number, headline."""
+    # 1. Exactly the same link.
+    if a["link"] and a["link"] == b["link"]:
+        return True
+    # 2. Same article number, on two different websites.
+    if a["number"] and a["number"] == b["number"] and a["site"] != b["site"]:
+        return True
+    # 3. Headlines that are the same, or very nearly the same.
+    if not a["headline"] or not b["headline"]:
+        return False
+    if a["headline"] == b["headline"]:
+        return True
+    long_enough = min(len(a["headline"].split()),
+                      len(b["headline"].split())) >= MIN_WORDS_TO_COMPARE
+    if not long_enough:
+        return False
+    similarity = difflib.SequenceMatcher(None, a["headline"], b["headline"]).ratio()
+    return similarity >= SIMILAR_ENOUGH
+
+
 def remove_duplicates(articles):
     """Return the articles with repeats removed (the first copy is kept).
 
-    Two articles count as the same if they have the same link OR
-    the same title. Some sites publish one story in two feeds.
+    Two articles count as the same story if same_story() says so: same
+    link, same article number on different websites, or very similar
+    headlines. The kept copy gets a list "also_reported_by" with the
+    names of the other websites that had the story.
     """
-    seen_links = set()  # a set is a list that's very fast to search
-    seen_titles = set()
-    unique = []
+    unique = []   # the articles we keep
+    details = []  # for each kept article: what we compare it by
     for article in articles:
-        link = article["link"]
-        title = article["title"].lower()
-        if (link and link in seen_links) or (title and title in seen_titles):
-            continue  # we already have this one, so skip it
-        seen_links.add(link)
-        seen_titles.add(title)
-        unique.append(article)
+        info = {
+            "link": article["link"],
+            "site": website(article["link"]),
+            "number": article_number(article["link"]),
+            "headline": clean_headline(article["title"]),
+        }
+        # Look for a kept article that's the same story.
+        match = None
+        for kept, kept_info in zip(unique, details):
+            if same_story(kept_info, info):
+                match = kept
+                break
+
+        if match is None:
+            article["also_reported_by"] = []
+            unique.append(article)
+            details.append(info)
+        elif (article["source"] != match["source"]
+              and article["source"] not in match["also_reported_by"]):
+            match["also_reported_by"].append(article["source"])
     return unique
 
 
@@ -674,6 +760,7 @@ PAGE_STYLE = """
   }
   .meta > span + span::before { content: "\\00B7"; margin: 0 7px; opacity: 0.7; }  /* a middle dot between items */
   .meta .source { color: var(--teal-light); font-weight: 600; }
+  .also { color: var(--muted); font-size: 0.78rem; margin-top: 6px; }  /* "Also reported by: ..." */
 
   /* ---- Top story ---- */
   .top-story {
@@ -994,6 +1081,12 @@ def article_card(article, now, top=False):
     if top and article.get("author"):
         byline = f'<p class="byline">By {safe(article["author"])}</p>'
 
+    # Other websites that had the same story (see remove_duplicates).
+    also = ""
+    if article.get("also_reported_by"):
+        also = (f'<p class="also">Also reported by: '
+                f'{safe(", ".join(article["also_reported_by"]))}</p>')
+
     # Hidden labels ("data-..." attributes) that the filter buttons and
     # the search box read. data-text is everything the search looks in.
     search_text = " ".join([article["title"], article["description"],
@@ -1015,6 +1108,7 @@ def article_card(article, now, top=False):
         + f'<p>{safe(summarize(article))}</p>'
         + byline
         + f'<div class="meta">{"".join(meta)}</div>'
+        + also
         + "</div></a>"
     )
 
