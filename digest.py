@@ -1563,61 +1563,75 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
 # ---------------------------------------------------------------------------
 # THE PUBLIC PAGE: a simple version you can share with other people
 # ---------------------------------------------------------------------------
-# Only headline, source, time and a link to the original article.
-# No pictures, summaries, your name, or anything loaded from other sites.
+# The same ranking as your page: headline, source, time, how many websites
+# covered it, and a link to the original article. No pictures, summaries,
+# your name, scripts, or anything loaded from other sites (so it uses
+# fonts already on the visitor's computer, not Google Fonts).
 
 PUBLIC_STYLE = """
   :root {
-    --bg: #0b1a33; --bg-deep: #081325; --line: #1f3a63;
-    --teal: #14b8a6; --teal-light: #5eead4;
-    --text: #e6edf6; --muted: #93a4bd;
-    --serif: Georgia, "Times New Roman", serif;
-    color-scheme: dark;
-  }
-  /* Visitors whose computer is set to light mode get light colors. */
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #f3f6fb; --bg-deep: #ffffff; --line: #d8e1ed;
-      --teal: #0f766e; --teal-light: #0f766e;
-      --text: #0b1a33; --muted: #52637a;
-      color-scheme: light;
-    }
+    color-scheme: light dark;  /* follows the visitor's light/dark setting */
+    --bg:     light-dark(#f2f1ed, #121418);
+    --panel:  light-dark(#ffffff, #1b1e24);
+    --line:   light-dark(#dedcd5, #2a2e36);
+    --ink:    light-dark(#16181c, #f1f0ec);
+    --muted:  light-dark(#6c6f76, #8d919a);
+    --ghost:  light-dark(#c9c7c0, #3a3e47);
+    --orange: #ff6a3d;
+    --blue-text: light-dark(#2f56d9, #8ea8ff);
+    --dark: #16181c;
+    /* Fonts already on most computers that look like Archivo and Inter */
+    --display: "Arial Black", "Segoe UI Black", "Helvetica Neue", Arial, sans-serif;
+    --body: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-    line-height: 1.5; overflow-wrap: anywhere;
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--body); line-height: 1.5; overflow-wrap: break-word;
   }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
-  header { background: var(--bg-deep); border-bottom: 3px solid var(--teal); padding: 32px 0 24px; }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 0 16px; }
+  header { padding: 40px 0 24px; border-bottom: 2px solid var(--ink); }
   .brand {
-    color: var(--teal-light); font-size: 0.78rem; font-weight: 700;
-    letter-spacing: 0.14em; text-transform: uppercase; margin: 0;
+    display: flex; align-items: center; gap: 10px; margin: 0 0 20px;
+    font-family: var(--display); font-weight: 900; font-size: 13px;
+    letter-spacing: 0.06em; text-transform: uppercase;
   }
-  h1 { font-family: var(--serif); font-size: clamp(1.8rem, 6vw, 2.5rem); line-height: 1.15; margin: 6px 0 8px; }
-  .updated { color: var(--muted); margin: 0; }
+  .brand::before {
+    content: ""; width: 11px; height: 11px; border-radius: 3px;
+    background: linear-gradient(135deg, #ff6a3d, #3d6bff);
+  }
+  h1 {
+    margin: 0; font-family: var(--display); font-weight: 900; text-transform: uppercase;
+    font-size: clamp(32px, 8vw, 56px); line-height: 0.95; letter-spacing: -0.02em;
+  }
+  h1 .ghost { display: block; color: var(--ghost); }
+  .updated { color: var(--muted); margin: 16px 0 0; }
+  .updated strong { color: var(--ink); }
   main { padding: 8px 0 48px; }
-  h2 {
-    color: var(--muted); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em;
-    text-transform: uppercase; margin: 32px 0 4px;
+  ol { list-style: none; margin: 0; padding: 0; counter-reset: rank; }
+  li {
+    counter-increment: rank;  /* numbers each story: 1, 2, 3... */
+    display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 8px;
+    padding: 16px 0; border-bottom: 1px solid var(--line);
   }
-  ol { list-style: none; margin: 0; padding: 0; }
-  li { border-bottom: 1px solid var(--line); }
-  li a { display: block; padding: 14px 0; color: inherit; text-decoration: none; }
-  .headline {
-    display: block; font-family: var(--serif); font-size: 1.15rem;
-    line-height: 1.3; transition: color 0.2s ease;
+  li::before {
+    content: counter(rank);
+    font-family: var(--display); font-weight: 900; font-size: 22px; line-height: 1.2;
+    color: var(--ghost);
   }
-  li a:hover .headline { color: var(--teal-light); text-decoration: underline; }
-  a:focus-visible { outline: 2px solid var(--teal-light); outline-offset: 3px; }
-  .meta { display: block; color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
-  .meta .source { color: var(--teal-light); font-weight: 600; }
+  li a { color: inherit; text-decoration: none; }
+  .headline { display: block; font-size: 18px; font-weight: 700; line-height: 1.3; }
+  li a:hover .headline { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; color: var(--muted); font-size: 14px; }
+  .meta span { white-space: nowrap; }
+  .source { color: var(--ink); font-weight: 700; }
+  .badge {
+    font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px;
+    background: var(--orange); color: var(--dark);
+  }
   .empty { color: var(--muted); text-align: center; padding: 56px 0; }
-  footer {
-    color: var(--muted); font-size: 0.8rem; text-align: center;
-    border-top: 1px solid var(--line); padding: 20px 16px;
-  }
+  footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding: 20px 0 32px; }
 """
 
 
@@ -1628,34 +1642,31 @@ def utc_offset(now):
 
 
 def build_public_html(articles, now):
-    """Build the shareable page: headlines grouped by day, newest first."""
+    """Build the shareable page: one list of headlines, MOST IMPORTANT
+    FIRST (pass the stories already sorted by rank_stories)."""
     date_text = f"{now:%A}, {now.day} {now:%B %Y}"
     sources = sorted({a["source"] for a in articles})
+    multi = sum(1 for a in articles if a.get("source_count", 1) > 1)
     word = "headline" if len(articles) == 1 else "headlines"
 
-    parts = []
-    current_day = None
+    items = []
     for article in articles:
-        local = article["date"].astimezone() if article["date"] else None
-        day = f"{local:%A}, {local.day} {local:%B}" if local else "Date unknown"
-        if day != current_day:  # start a new day heading
-            if current_day is not None:
-                parts.append("</ol>")
-            parts.append(f"<h2>{safe(day)}</h2><ol>")
-            current_day = day
-        time_text = f"{local:%H:%M}" if local else ""
-        parts.append(
-            f'<li><a href="{safe(web_link(article["link"]) or "#")}" '
+        meta = [f'<span class="source">{safe(article["source"])}</span>']
+        if article["date"]:
+            local = article["date"].astimezone()
+            # Today: just the time ("09:15"). Other days: add the day ("Mon 21:40").
+            when = f"{local:%H:%M}" if local.date() == now.date() else f"{local:%a %H:%M}"
+            meta.append(f"<span>{when}</span>")
+        count = article.get("source_count", 1)
+        if count > 1:
+            meta.append(f'<span class="badge">Covered by {count} sources</span>')
+        items.append(
+            f'<li><div><a href="{safe(web_link(article["link"]) or "#")}" '
             'target="_blank" rel="noopener noreferrer">'
-            f'<span class="headline">{safe(article["title"]) or "(no title)"}</span>'
-            f'<span class="meta"><span class="source">{safe(article["source"])}</span>'
-            + (f" &middot; {time_text}" if time_text else "")
-            + "</span></a></li>"
-        )
-    if parts:
-        parts.append("</ol>")
-    else:
-        parts.append('<p class="empty">No headlines right now. Check back later.</p>')
+            f'<span class="headline">{safe(article["title"]) or "(no title)"}</span></a>'
+            f'<div class="meta">{"".join(meta)}</div></div></li>')
+    body = (f'<ol>{"".join(items)}</ol>' if items
+            else '<p class="empty">No headlines right now. Check back later.</p>')
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1670,17 +1681,18 @@ def build_public_html(articles, now):
 <header>
   <div class="wrap">
     <p class="brand">Information Digest</p>
-    <h1>Tech &amp; AI headlines</h1>
+    <h1>Tech &amp; AI<span class="ghost">headlines</span></h1>
     <p class="updated">Updated {safe(date_text)} at {now:%H:%M} &middot;
-      {len(articles)} {word} from {plural(len(sources), 'source')}</p>
+      <strong>{len(articles)}</strong> {word} from {plural(len(sources), 'source')} &middot;
+      <strong>{multi}</strong> covered by multiple sources. Most important first.</p>
   </div>
 </header>
 <main class="wrap">
-{chr(10).join(parts)}
+{body}
 </main>
 <footer>
-  Headlines link to the original articles, which belong to their publishers
-  ({safe(", ".join(sources)) or "none today"}). Times are in {utc_offset(now)}.
+  <div class="wrap">Headlines link to the original articles, which belong to their
+  publishers ({safe(", ".join(sources)) or "none today"}). Times are in {utc_offset(now)}.</div>
 </footer>
 </body>
 </html>
@@ -1815,7 +1827,7 @@ def main(show_all=False):
 
     # The public page shows every on-topic headline currently in the
     # feeds. Visitors haven't "seen" anything, so seen.json isn't used.
-    public_page = build_public_html(sort_newest(on_topic), datetime.now().astimezone())
+    public_page = build_public_html(rank_stories(on_topic, right_now), datetime.now().astimezone())
     PUBLIC_FILE.write_text(public_page, encoding="utf-8")
 
     # 6. Only now, after the page is safely written, remember the new
