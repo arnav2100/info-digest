@@ -772,242 +772,313 @@ def summarize(article):
 # Your name, for the greeting at the top of the page.
 YOUR_NAME = "Arnav"
 
-# Background colors for cards without a picture. A topic always gets
-# the same gradient, so all "AI" placeholders match each other.
+# Background colors for cards without a picture: orange and blue mixes,
+# like the portfolio. A topic always gets the same one, so all "AI"
+# placeholders match each other.
 PLACEHOLDER_GRADIENTS = [
-    ("#0f766e", "#1e3a8a"),  # teal -> deep blue
-    ("#155e75", "#312e81"),  # cyan -> indigo
-    ("#0891b2", "#1e3a8a"),  # sky -> deep blue
-    ("#115e59", "#4c1d95"),  # dark teal -> purple
-    ("#1d4ed8", "#0f766e"),  # blue -> teal
-    ("#0d9488", "#6d28d9"),  # teal -> violet
+    ("#ff6a3d", "#ff9a6b"),  # orange -> light orange
+    ("#3d6bff", "#7b9bff"),  # blue -> light blue
+    ("#16181c", "#3d6bff"),  # near-black -> blue
+    ("#ff6a3d", "#3d6bff"),  # orange -> blue
+    ("#2a3f9e", "#3d6bff"),  # deep blue -> blue
+    ("#e8481b", "#16181c"),  # deep orange -> near-black
 ]
 
+# How many stories go in the "Top stories" grid (after the big Top
+# story), and how many headlines the "Latest" sidebar lists.
+TOP_STORIES_COUNT = 6
+LATEST_COUNT = 10
+
 # The look of the page (CSS), kept in one place so it's easy to tweak.
-# The colors are named at the top (--bg, --teal, ...) and used below.
+# light-dark(LIGHT, DARK) picks a color for light or dark mode.
 PAGE_STYLE = """
+  /* ---------- Colors and fonts (same as the portfolio) ---------- */
   :root {
-    --bg: #0b1a33;
-    --bg-deep: #081325;
-    --surface: #13284a;
-    --line: #1f3a63;
-    --teal: #14b8a6;
-    --teal-light: #5eead4;
-    --chip-bg: rgba(20, 184, 166, 0.14);
-    --text: #e6edf6;
-    --muted: #93a4bd;
-    --on-teal: #042f2b;  /* text on a teal button */
-    --notice-bg: #2a2210;
-    --notice-line: #7c5a1f;
-    --notice-text: #f5d48a;
-    --shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-    --serif: Georgia, "Times New Roman", serif;
-    color-scheme: dark;  /* dark scrollbars and search box */
+    color-scheme: light dark;
+    --bg:     light-dark(#f2f1ed, #121418);  /* page background */
+    --panel:  light-dark(#ffffff, #1b1e24);  /* cards */
+    --line:   light-dark(#dedcd5, #2a2e36);  /* thin lines */
+    --ink:    light-dark(#16181c, #f1f0ec);  /* main text */
+    --muted:  light-dark(#6c6f76, #8d919a);  /* gray text */
+    --ghost:  light-dark(#c9c7c0, #3a3e47);  /* pale gray for big titles */
+    --orange: #ff6a3d;                       /* accent 1 */
+    --blue:   #3d6bff;                       /* accent 2 */
+    --blue-text: light-dark(#2f56d9, #8ea8ff);  /* blue that's readable as text */
+    --dark:   #16181c;                       /* always-dark text on orange */
+    --display: "Archivo", "Arial Black", Arial, sans-serif;  /* headlines */
+    --body: "Inter", Arial, Helvetica, sans-serif;           /* normal text */
   }
-  /* Light mode: the same names with light colors. The switch in the
-     header adds data-theme="light" to the page to turn this on. */
-  :root[data-theme="light"] {
-    --bg: #f3f6fb;
-    --bg-deep: #ffffff;
-    --surface: #ffffff;
-    --line: #d8e1ed;
-    --teal: #0f766e;
-    --teal-light: #0f766e;
-    --chip-bg: rgba(15, 118, 110, 0.1);
-    --text: #0b1a33;
-    --muted: #52637a;
-    --on-teal: #ffffff;
-    --notice-bg: #fff7e0;
-    --notice-line: #e8c56b;
-    --notice-text: #6b4e0a;
-    --shadow: 0 18px 40px rgba(11, 26, 51, 0.12);
-    color-scheme: light;
-  }
-  /* Anything marked "hidden" (e.g. by a filter) is never shown. */
-  [hidden] { display: none !important; }
+  /* The light/dark switch sets data-theme on the page. */
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"]  { color-scheme: dark; }
+
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0;
     background: var(--bg);
-    color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-    line-height: 1.5;
-    overflow-wrap: anywhere;  /* very long words or links can break */
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 16px;
+    line-height: 1.55;
+    overflow-wrap: break-word;
   }
-  a { color: inherit; text-decoration: none; }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
 
-  /* ---- Header ---- */
-  .masthead {
-    /* a soft teal glow in the top-left corner over deep navy */
-    background:
-      radial-gradient(900px 260px at 8% -30%, rgba(20, 184, 166, 0.28), transparent 70%),
-      var(--bg-deep);
-    border-bottom: 1px solid var(--line);
-    padding: 36px 0 30px;
+  /* ---------- Top of the page: brand, greeting, daily briefing ---------- */
+  .masthead { padding: 24px 0 28px; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; margin-bottom: 32px;
   }
   .brand {
-    color: var(--teal-light); font-size: 0.78rem; font-weight: 700;
-    letter-spacing: 0.14em; text-transform: uppercase; margin: 0;
+    display: flex; align-items: center; gap: 10px; margin: 0;
+    font-family: var(--display); font-weight: 900; font-stretch: 120%;
+    text-transform: uppercase; letter-spacing: 0.02em; font-size: 15px;
   }
-  /* clamp() = shrink on small screens, grow on big ones, within limits */
-  .greeting {
-    font-family: var(--serif); font-size: clamp(1.9rem, 6vw, 3rem);
-    line-height: 1.1; margin: 8px 0 10px;
+  .brand::before {  /* small orange-to-blue square */
+    content: ""; width: 12px; height: 12px; border-radius: 3px;
+    background: linear-gradient(135deg, var(--orange), var(--blue));
   }
-  .greeting .name { color: var(--teal-light); }
-  .masthead .wrap { position: relative; }
-
-  /* ---- Dark/light switch (top right of the header) ---- */
   .theme-toggle {
-    position: absolute; top: 0; right: 16px;
-    width: 42px; height: 42px; border-radius: 50%;
-    border: 1px solid var(--line); background: var(--surface); color: var(--text);
-    display: grid; place-items: center; cursor: pointer;
-    transition: border-color 0.2s ease, transform 0.2s ease;
+    width: 44px; height: 44px; border-radius: 50%; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    display: grid; place-items: center;
   }
-  .theme-toggle:hover { border-color: var(--teal); transform: rotate(15deg); }
   .theme-toggle svg { width: 20px; height: 20px; }
-  /* Show the sun in dark mode (click for light), the moon in light mode */
-  .theme-toggle .moon, [data-theme="light"] .theme-toggle .sun { display: none; }
-  [data-theme="light"] .theme-toggle .moon { display: block; }
+  /* Show the sun in dark mode (click for light) and the moon in light mode. */
+  :root[data-theme="dark"] .moon, :root[data-theme="light"] .sun { display: none; }
 
-  /* ---- Search box and filter buttons ---- */
-  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 26px; }
+  .greeting {
+    font-family: var(--display); font-weight: 900; font-stretch: 122%;
+    text-transform: uppercase; line-height: 0.9; letter-spacing: -0.02em;
+    font-size: clamp(36px, 7vw, 88px); margin: 0;
+  }
+  .greeting .ghost { display: block; color: var(--ghost); }  /* the pale second line */
+
+  .briefing {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+    margin: 22px 0 0; color: var(--muted); font-size: 15px;
+  }
+  .briefing strong { color: var(--ink); }
+  .briefing .live {  /* a small orange "live" dot */
+    width: 9px; height: 9px; border-radius: 50%; background: var(--orange);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--orange) 22%, transparent);
+  }
+  .briefing .sep { color: var(--ghost); }
+
+  /* ---------- Search and topic filters (stay at the top when scrolling) ---------- */
+  .toolbar {
+    position: sticky; top: 0; z-index: 20;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  }
+  .toolbar .wrap { display: flex; align-items: center; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
   .search {
-    flex: 1 1 240px; max-width: 340px; font: inherit; font-size: 0.95rem;
-    color: var(--text); background: var(--surface);
-    border: 1px solid var(--line); border-radius: 999px; padding: 9px 16px;
+    flex: 0 1 320px; min-width: 0; min-height: 44px; padding: 0 18px;
+    font: inherit; font-size: 16px;  /* 16px stops phones from zooming in */
+    color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 999px;
   }
-  .search:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px var(--chip-bg); }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .filters .divider { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  .filters {
+    display: flex; gap: 8px; flex: 1; min-width: 0;
+    overflow-x: auto; scrollbar-width: none;  /* swipe sideways on phones */
+  }
+  .filters::-webkit-scrollbar { display: none; }
   .filter {
-    font: inherit; font-size: 0.85rem; cursor: pointer;
-    color: var(--muted); background: transparent;
-    border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
-    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px;
+    min-height: 44px; padding: 0 16px; cursor: pointer;
+    font: inherit; font-size: 14px; font-weight: 600;
+    color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 999px;
   }
-  .filter:hover { color: var(--text); border-color: var(--teal); }
-  .filter[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: var(--on-teal); font-weight: 600; }
-  .filter .count { opacity: 0.7; margin-left: 4px; font-size: 0.78rem; }
-  button:focus-visible, .search:focus-visible { outline: 2px solid var(--teal-light); outline-offset: 2px; }
-  .no-match .filter { margin-left: 8px; }
-  .summary { color: var(--muted); margin: 0; font-size: 1rem; }
-  .summary strong { color: var(--text); font-weight: 600; }
-  /* "main.wrap" so this wins over the .wrap rule's padding above */
-  main.wrap { padding-top: 28px; padding-bottom: 56px; }
+  .filter .count { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .filter[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .filter[aria-pressed="true"] .count { color: inherit; opacity: 0.7; }
 
-  /* ---- Messages ---- */
   .notice {
-    border: 1px solid var(--notice-line); background: var(--notice-bg); color: var(--notice-text);
-    border-radius: 10px; padding: 10px 14px; margin-bottom: 20px; font-size: 0.9rem;
+    margin: 16px 0 0; padding: 12px 16px; border-radius: 14px; font-size: 14px;
+    background: color-mix(in srgb, var(--orange) 12%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--orange) 40%, var(--line));
   }
-  .empty { text-align: center; color: var(--muted); padding: 64px 0; font-size: 1.1rem; }
 
-  /* ---- Parts shared by the top story and the cards ---- */
+  /* ---------- Page layout: stories on the left, "Latest" on the right ---------- */
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    column-gap: 48px;
+    padding-top: 32px; padding-bottom: 64px;
+  }
+  .lead     { grid-column: 1; grid-row: 1; }
+  .sections { grid-column: 1; grid-row: 2; }
+  .latest   {
+    grid-column: 2; grid-row: 1 / span 2;
+    align-self: start; position: sticky; top: 88px;  /* stays in view while scrolling */
+  }
+
+  /* ---------- Section titles ---------- */
+  .section { margin-top: 56px; }
+  .section-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    padding-bottom: 10px; margin-bottom: 4px; border-bottom: 2px solid var(--ink);
+  }
+  .section-title {
+    margin: 0; font-family: var(--display); font-weight: 900; font-stretch: 122%;
+    text-transform: uppercase; letter-spacing: -0.01em; line-height: 0.95;
+    font-size: clamp(24px, 3.4vw, 36px);
+  }
+  .section-title .ghost { color: var(--ghost); }
+  .section-count { color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; }
+
+  /* ---------- Parts every story uses ---------- */
+  .story { position: relative; }
+  .story-link { text-decoration: none; }
+  /* The headline link is stretched over the whole card, so clicking
+     anywhere on the card opens the story. */
+  .story-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+  .story-link:focus-visible { outline: none; }
+  .story:has(.story-link:focus-visible) { outline: 2px solid var(--orange); outline-offset: 3px; }
+
+  .kicker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .kicker {
+    font-size: 12px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--orange);
+  }
+  .badge {  /* "Covered by 3 sources" */
+    display: inline-block; font-size: 12px; font-weight: 700; line-height: 1.4;
+    padding: 3px 10px; border-radius: 999px; background: var(--orange); color: var(--dark);
+  }
+  .summary {  /* the short text, cut off after a few lines */
+    margin: 0; color: var(--muted);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  /* Source, time and reading time, spaced apart (they wrap neatly on phones) */
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; color: var(--muted); font-size: 13px; }
+  .meta > span { white-space: nowrap; }
+  .meta .source { color: var(--ink); font-weight: 700; }
+  .also { margin: 0; font-size: 13px; color: var(--muted); }
+  .also a {  /* above the stretched link, so these stay clickable */
+    position: relative; z-index: 2;
+    color: var(--blue-text); font-weight: 600; text-decoration: none;
+  }
+  .also a:hover { text-decoration: underline; }
+  .byline { margin: 0; font-size: 14px; color: var(--muted); }
+
+  /* Picture area: a picture if we have one, otherwise a colored gradient
+     with a faint grid and the topic name. */
   .thumb {
-    position: relative; overflow: hidden; aspect-ratio: 16 / 9;
-    background: linear-gradient(135deg, var(--g1), var(--g2));
+    position: relative; overflow: hidden; aspect-ratio: 16 / 10;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.12) 1px, transparent 1px),
+      linear-gradient(135deg, var(--g1), var(--g2));
+    background-size: 26px 26px, 26px 26px, auto;
   }
-  .thumb img {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover;  /* fill the box without stretching the picture */
-    transition: transform 0.45s ease;
-  }
-  /* The topic name shown on the gradient when there's no picture */
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .thumb .label {
-    position: absolute; inset: 0; display: flex;
-    align-items: center; justify-content: center; text-align: center; padding: 12px;
-    font-family: var(--serif); font-size: 2rem; font-weight: 700;
-    color: rgba(255, 255, 255, 0.92); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+    position: absolute; left: 16px; bottom: 12px; color: #fff;
+    font-family: var(--display); font-weight: 900; font-stretch: 120%;
+    text-transform: uppercase; font-size: 20px;
   }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
-  .chip {
-    background: var(--chip-bg); color: var(--teal-light);
-    font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
-    padding: 3px 9px; border-radius: 999px;
-  }
-  .meta {
-    color: var(--muted); font-size: 0.82rem;
-    margin-top: auto; padding-top: 14px;  /* push to the bottom of the card */
-    display: flex; flex-wrap: wrap;
-  }
-  .meta > span + span::before { content: "\\00B7"; margin: 0 7px; opacity: 0.7; }  /* a middle dot between items */
-  .meta .source { color: var(--teal-light); font-weight: 600; }
-  .also { color: var(--muted); font-size: 0.78rem; margin-top: 6px; }  /* "Also reported by: ..." */
 
-  /* ---- Top story ---- */
+  /* ---------- The big Top story ---------- */
   .top-story {
-    display: grid; grid-template-columns: 1.35fr 1fr;
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: 18px; overflow: hidden; margin-bottom: 40px;
-    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 28px; overflow: hidden;
   }
   .top-story .thumb { aspect-ratio: auto; min-height: 340px; }
-  .top-story .body { padding: 30px 32px; display: flex; flex-direction: column; }
-  .kicker {
-    color: var(--teal); font-size: 0.75rem; font-weight: 800;
-    letter-spacing: 0.16em; text-transform: uppercase; margin: 0 0 12px;
-  }
+  .top-story .body { display: flex; flex-direction: column; gap: 14px; padding: 28px; }
   .top-story h2 {
-    font-family: var(--serif); font-size: clamp(1.5rem, 3vw, 2.2rem);
-    line-height: 1.15; margin: 0 0 12px; transition: color 0.2s ease;
+    margin: 0; font-family: var(--display); font-weight: 900; font-stretch: 112%;
+    font-size: clamp(24px, 2.4vw, 32px); line-height: 1.08; letter-spacing: -0.01em;
   }
-  .top-story p { color: var(--muted); font-size: 1.02rem; margin: 0; }
-  .top-story .byline { color: var(--text); font-size: 0.85rem; margin-top: 14px; }
+  .top-story .meta { margin-top: auto; }
 
-  /* ---- Grid of cards ---- */
-  .section-title {
-    color: var(--muted); font-size: 0.8rem; font-weight: 700;
-    letter-spacing: 0.14em; text-transform: uppercase; margin: 0 0 14px;
+  /* ---------- Top stories: a grid of picture cards ---------- */
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 20px; margin-top: 20px;
   }
-  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
   .card {
-    display: flex; flex-direction: column;
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: 14px; overflow: hidden;
-    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 22px;
+    transition: transform 0.2s, border-color 0.2s;
   }
-  .card .body { padding: 16px 18px 18px; display: flex; flex-direction: column; flex: 1; }
+  .card:hover { transform: translateY(-3px); border-color: var(--ink); }
+  .card .body { display: flex; flex-direction: column; gap: 8px; flex: 1; padding: 18px 18px 20px; }
   .card h3 {
-    font-family: var(--serif); font-size: 1.18rem; line-height: 1.25; margin: 0 0 8px;
-    transition: color 0.2s ease;
-    /* show at most 3 lines, then "..." */
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    margin: 0; font-family: var(--display); font-weight: 800; font-stretch: 108%;
+    font-size: 19px; line-height: 1.2;
   }
-  .card p {
-    color: var(--muted); font-size: 0.92rem; margin: 0;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-  }
+  .card .summary { -webkit-line-clamp: 2; font-size: 14px; }
+  .card .meta { margin-top: auto; }
 
-  /* ---- Hover effects: lift the card, glow the border, zoom the picture ---- */
-  .card:hover, .top-story:hover {
-    transform: translateY(-4px); box-shadow: var(--shadow); border-color: var(--teal);
-  }
-  .card:hover img, .top-story:hover img { transform: scale(1.05); }
-  .card:hover h3, .top-story:hover h2 { color: var(--teal-light); }
-  /* A clear outline when moving through the page with the Tab key */
-  a:focus-visible { outline: 2px solid var(--teal-light); outline-offset: 3px; }
+  /* ---------- Topic sections: compact rows without pictures ---------- */
+  .row { display: flex; flex-direction: column; gap: 6px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+  .row h3 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35; }
+  .row:hover h3 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  .row .summary { -webkit-line-clamp: 2; font-size: 14px; }
 
-  /* ---- Smaller screens ---- */
-  @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 760px) {
-    .top-story { grid-template-columns: 1fr; }
-    .top-story .thumb { min-height: 0; aspect-ratio: 16 / 9; }
-    .top-story .body { padding: 20px; }
+  /* ---------- "Latest" sidebar ---------- */
+  .latest {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 22px; padding: 20px 20px 8px;
   }
-  @media (max-width: 600px) {
-    .grid { grid-template-columns: 1fr; }
-    .search { max-width: none; }
-    .greeting { padding-right: 52px; }  /* leave room for the switch */
+  .latest h2 {
+    display: flex; align-items: center; gap: 10px; margin: 0 0 6px;
+    font-family: var(--display); font-weight: 900; font-stretch: 122%;
+    text-transform: uppercase; font-size: 22px;
   }
-  /* Respect the "reduce motion" setting some people turn on */
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .latest h2::before {  /* a small blue dot */
+    content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--blue);
+  }
+  .latest ol { list-style: none; margin: 0; padding: 0; }
+  .latest li { padding: 12px 0; border-top: 1px solid var(--line); }
+  .latest li:first-child { border-top: 0; }
+  .latest .when {
+    display: block; font-size: 12px; font-weight: 700;
+    letter-spacing: 0.04em; text-transform: uppercase; color: var(--blue-text);
+  }
+  .latest .story-link { font-weight: 600; font-size: 15px; line-height: 1.35; }
+  .latest .story-link:hover { text-decoration: underline; }
+  .latest .src { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 
+  /* ---------- Messages and footer ---------- */
+  .empty { color: var(--muted); text-align: center; padding: 56px 0; }
+  .no-match .filter { margin-left: 10px; }
   footer {
-    color: var(--muted); font-size: 0.8rem; text-align: center;
-    border-top: 1px solid var(--line); padding: 20px 16px;
+    border-top: 1px solid var(--line); color: var(--muted); font-size: 14px;
+    padding: 24px 0 40px;
+  }
+
+  /* ---------- Tablets and phones (narrower than 960px): one column ---------- */
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .lead, .sections, .latest { grid-column: 1; grid-row: auto; }
+    .latest { position: static; margin-top: 40px; }   /* sits below the Top stories */
+    .top-story { grid-template-columns: minmax(0, 1fr); }
+    .top-story .thumb { aspect-ratio: 16 / 9; min-height: 0; }
+  }
+
+  /* ---------- Phones (narrower than 600px) ---------- */
+  @media (max-width: 600px) {
+    .wrap { padding: 0 16px; }
+    .topbar { margin-bottom: 24px; }
+    .toolbar .wrap { flex-direction: column; align-items: stretch; gap: 10px; }
+    .search { flex: none; width: 100%; }
+    .layout { padding-top: 24px; }
+    .top-story .body { padding: 20px; }
+    .section { margin-top: 44px; }
+    .card:hover { transform: none; }
+  }
+
+  /* Someone turned on "Reduce motion": no movement. */
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
   }
 """
 
@@ -1019,13 +1090,13 @@ PAGE_STYLE = """
 # every time you OPEN the page, so it handles everything interactive.
 # It's plain JavaScript written by hand: nothing to download or install.
 
-# Runs first, before the page is drawn, so a saved light-mode choice
-# applies immediately (no flash of dark colors).
+# Runs first, before the page is drawn: uses your saved light/dark choice,
+# or your computer's setting if you never chose (no flash of wrong colors).
 THEME_SCRIPT = """
-  try {
-    var saved = localStorage.getItem("digest-theme");
-    if (saved) document.documentElement.dataset.theme = saved;
-  } catch (e) {}  // storage can be blocked; then we simply use dark mode
+  var saved = null;
+  try { saved = localStorage.getItem("digest-theme"); } catch (e) {}  // storage can be blocked
+  var systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = saved || (systemDark ? "dark" : "light");
 """
 
 PAGE_SCRIPT = """
@@ -1064,63 +1135,58 @@ PAGE_SCRIPT = """
   // ---- 3. Dark/light switch, remembered for next time ----
   var toggle = document.getElementById("theme-toggle");
   function labelToggle() {
-    var light = root.dataset.theme === "light";
-    toggle.setAttribute("aria-label", light ? "Switch to dark mode" : "Switch to light mode");
+    var dark = root.dataset.theme === "dark";
+    toggle.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
     toggle.title = toggle.getAttribute("aria-label");
   }
   if (toggle) {
     labelToggle();
     toggle.addEventListener("click", function () {
-      root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
       try { localStorage.setItem("digest-theme", root.dataset.theme); } catch (e) {}
       labelToggle();
     });
   }
 
-  // ---- 4. Filter buttons and search box ----
+  // ---- 4. Topic filters and search box ----
   var cards = Array.prototype.slice.call(document.querySelectorAll("[data-card]"));
-  var buttons = Array.prototype.slice.call(document.querySelectorAll(".filter[data-kind]"));
+  var sections = Array.prototype.slice.call(document.querySelectorAll("[data-section]"));
+  var buttons = Array.prototype.slice.call(document.querySelectorAll(".filter[data-topic]"));
   var search = document.getElementById("search");
   var noMatch = document.getElementById("no-match");
-  var moreTitle = document.getElementById("more-title");
   if (!search) return;  // nothing to filter on an empty page
-  var active = { kind: "all", value: "" };
+  var activeTopic = "";  // "" means "All"
 
   function applyFilters() {
-    // Every word you type must appear somewhere in the card's text.
+    // Every word you type must appear somewhere in the story's text.
     var words = search.value.toLowerCase().split(/\\s+/).filter(Boolean);
-    var shown = 0, shownInGrid = 0;
+    var shown = 0;
     cards.forEach(function (card) {
-      var fitsFilter = active.kind === "all"
-        || (active.kind === "topic" && card.dataset.topics.split("|").indexOf(active.value) !== -1)
-        || (active.kind === "source" && card.dataset.source === active.value);
+      var fitsTopic = !activeTopic || card.dataset.topics.split("|").indexOf(activeTopic) !== -1;
       var text = card.dataset.text;
       var fitsSearch = words.every(function (w) { return text.indexOf(w) !== -1; });
-      card.hidden = !(fitsFilter && fitsSearch);
-      if (!card.hidden) {
-        shown++;
-        if (!card.classList.contains("top-story")) shownInGrid++;
-      }
+      card.hidden = !(fitsTopic && fitsSearch);
+      if (!card.hidden) shown++;
+    });
+    // Hide a whole section when none of its stories are showing.
+    sections.forEach(function (section) {
+      section.hidden = !section.querySelector("[data-card]:not([hidden])");
     });
     noMatch.hidden = shown > 0;
-    if (moreTitle) moreTitle.hidden = shownInGrid === 0;
   }
 
-  function choose(kind, value) {
-    active = { kind: kind, value: value };
+  function choose(topic) {
+    activeTopic = topic;
     buttons.forEach(function (b) {
-      var on = b.dataset.kind === kind && (b.dataset.value || "") === value;
-      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.setAttribute("aria-pressed", b.dataset.topic === topic ? "true" : "false");
     });
     applyFilters();
   }
 
   buttons.forEach(function (b) {
     b.addEventListener("click", function () {
-      // Clicking the active filter again turns it off.
-      var same = active.kind === b.dataset.kind && active.value === (b.dataset.value || "");
-      if (same && b.dataset.kind !== "all") choose("all", "");
-      else choose(b.dataset.kind, b.dataset.value || "");
+      // Clicking the active topic again goes back to "All".
+      choose(b.dataset.topic === activeTopic ? "" : b.dataset.topic);
     });
   });
   search.addEventListener("input", applyFilters);
@@ -1136,7 +1202,7 @@ PAGE_SCRIPT = """
   });
   document.getElementById("clear-filters").addEventListener("click", function () {
     search.value = "";
-    choose("all", "");
+    choose("");
   });
 })();
 """
@@ -1218,103 +1284,166 @@ def sort_newest(articles):
     return sorted(articles, key=lambda a: a["date"] or oldest, reverse=True)
 
 
-def article_card(article, now, top=False):
-    """Build the HTML for one article: a grid card, or the big top story.
+# ---- Small pieces of HTML that every kind of story card uses ----
 
-    The whole card is one link, so clicking anywhere on it opens the
-    article in a new tab.
-    """
-    # The placeholder label: the first topic, or the source name.
-    label = article["topics"][0] if article["topics"] else article["source"]
+def story_labels(article):
+    """Hidden labels ("data-..." attributes) that the topic filters and
+    the search box read. data-text is everything the search looks in."""
+    also = " ".join(copy["source"] for copy in article.get("also_reported_by", []))
+    search_text = " ".join([article["title"], article.get("description", ""),
+                            article["source"], article.get("author", ""),
+                            " ".join(article.get("topics", [])), also]).lower()
+    return (f'data-card data-topics="{safe("|".join(article.get("topics", [])))}" '
+            f'data-text="{safe(search_text)}"')
+
+
+def story_link(article):
+    """The headline as a link that opens the story in a new tab."""
+    return (f'<a class="story-link" href="{safe(web_link(article["link"]) or "#")}" '
+            f'target="_blank" rel="noopener noreferrer">'
+            f'{safe(article["title"]) or "(no title)"}</a>')
+
+
+def coverage_badge(article):
+    """'Covered by 3 sources', only for stories from 2 or more websites."""
+    count = article.get("source_count", 1)
+    return f'<span class="badge">Covered by {count} sources</span>' if count > 1 else ""
+
+
+def also_reported(article):
+    """'Also reported by: The Guardian, CNBC', each name linking to that
+    website's version of the story."""
+    copies = article.get("also_reported_by", [])
+    if not copies:
+        return ""
+    links = ", ".join(
+        f'<a href="{safe(web_link(c["link"]) or "#")}" target="_blank" '
+        f'rel="noopener noreferrer">{safe(c["source"])}</a>'
+        for c in copies)
+    return f'<p class="also">Also reported by: {links}</p>'
+
+
+def meta_line(article, now):
+    """Source name, "2 hours ago" and reading time, e.g.
+    "BBC Technology · 2 hours ago · 4 min read"."""
+    parts = [f'<span class="source">{safe(article["source"])}</span>']
+    when = time_ago(article["date"], now)
+    if when:
+        parts.append(f'<span><time datetime="{article["date"].isoformat()}">{when}</time></span>')
+    if article.get("minutes"):
+        parts.append(f'<span>{article["minutes"]} min read</span>')
+    return f'<div class="meta">{"".join(parts)}</div>'
+
+
+def picture(article, top=False):
+    """The picture area: the story's picture over a colored placeholder.
+    If the picture is missing or fails to load, the placeholder shows."""
+    label = article.get("main_topic") or article["source"]
     start, end = gradient_for(label)
-
     image = ""
     if article.get("image"):
         # loading="lazy": only download the picture when you scroll near it.
-        # onerror: if the picture fails, remove it so the gradient shows.
-        image = (
-            f'<img src="{safe(article["image"])}" alt="" '
-            f'loading="{"eager" if top else "lazy"}" decoding="async" '
-            'referrerpolicy="no-referrer" onerror="this.remove()">'
-        )
+        # onerror: if the picture fails, remove it so the placeholder shows.
+        image = (f'<img src="{safe(article["image"])}" alt="" '
+                 f'loading="{"eager" if top else "lazy"}" decoding="async" '
+                 'referrerpolicy="no-referrer" onerror="this.remove()">')
+    return (f'<div class="thumb" style="--g1:{start};--g2:{end}">'
+            f'<span class="label" aria-hidden="true">{safe(label)}</span>{image}</div>')
 
-    chips = ""
-    if article["topics"]:
-        chips = ('<ul class="chips">'
-                 + "".join(f'<li class="chip">{safe(t)}</li>' for t in article["topics"])
-                 + "</ul>")
 
-    meta = [f'<span class="source">{safe(article["source"])}</span>']
-    when = time_ago(article["date"], now)
-    if when:
-        meta.append(f'<span><time datetime="{article["date"].isoformat()}">{when}</time></span>')
-    if article.get("minutes"):
-        meta.append(f'<span>{article["minutes"]} min read</span>')
+# ---- The three kinds of story card ----
 
-    # The top story also shows the author, on its own line.
-    byline = ""
-    if top and article.get("author"):
-        byline = f'<p class="byline">By {safe(article["author"])}</p>'
-
-    # Other websites that had the same story (see remove_duplicates).
-    also = ""
-    if article.get("also_reported_by"):
-        also = (f'<p class="also">Also reported by: '
-                f'{safe(", ".join(c["source"] for c in article["also_reported_by"]))}</p>')
-
-    # Hidden labels ("data-..." attributes) that the filter buttons and
-    # the search box read. data-text is everything the search looks in.
-    search_text = " ".join([article["title"], article["description"],
-                            article["source"], article.get("author", ""),
-                            " ".join(article["topics"])]).lower()
-    labels = (f'data-card data-topics="{safe("|".join(article["topics"]))}" '
-              f'data-source="{safe(article["source"])}" data-text="{safe(search_text)}"')
-
-    heading = "h2" if top else "h3"
+def top_story_card(article, now):
+    """The one big story at the top of the page."""
+    byline = (f'<p class="byline">By {safe(article["author"])}</p>'
+              if article.get("author") else "")
     return (
-        f'<a class="{"top-story" if top else "card"}" href="{safe(web_link(article["link"]) or "#")}" '
-        f'target="_blank" rel="noopener noreferrer" {labels}>'
-        f'<div class="thumb" style="--g1:{start};--g2:{end}">'
-        f'<span class="label">{safe(label)}</span>{image}</div>'
-        '<div class="body">'
-        + ('<p class="kicker">Top story</p>' if top else "")
-        + chips
-        + f'<{heading}>{safe(article["title"]) or "(no title)"}</{heading}>'
-        + f'<p>{safe(summarize(article))}</p>'
+        f'<article class="story top-story" {story_labels(article)}>'
+        + picture(article, top=True)
+        + '<div class="body">'
+        + f'<div class="kicker-row"><span class="kicker">Top story</span>{coverage_badge(article)}</div>'
+        + f"<h2>{story_link(article)}</h2>"
+        + f'<p class="summary">{safe(summarize(article))}</p>'
         + byline
-        + f'<div class="meta">{"".join(meta)}</div>'
-        + also
-        + "</div></a>"
+        + also_reported(article)
+        + meta_line(article, now)
+        + "</div></article>"
     )
 
 
-def filter_buttons(articles, topic_order):
-    """Build the "All" button, one button per topic and one per source.
+def story_card(article, now):
+    """A picture card for the "Top stories" grid."""
+    badge = coverage_badge(article)
+    return (
+        f'<article class="story card" {story_labels(article)}>'
+        + picture(article)
+        + '<div class="body">'
+        + (f'<div class="kicker-row">{badge}</div>' if badge else "")
+        + f"<h3>{story_link(article)}</h3>"
+        + f'<p class="summary">{safe(summarize(article))}</p>'
+        + also_reported(article)
+        + meta_line(article, now)
+        + "</div></article>"
+    )
 
-    Only topics and sources that actually have stories get a button.
-    Topics keep their keywords.txt order; sources are sorted by how
-    many stories they have.
-    """
-    def button(kind, value, text, count, pressed=False):
-        return (f'<button class="filter" type="button" data-kind="{kind}" '
-                f'data-value="{safe(value)}" aria-pressed="{"true" if pressed else "false"}">'
+
+def story_row(article, now):
+    """A compact row (no picture) for the topic sections."""
+    badge = coverage_badge(article)
+    return (
+        f'<article class="story row" {story_labels(article)}>'
+        + (f'<div class="kicker-row">{badge}</div>' if badge else "")
+        + f"<h3>{story_link(article)}</h3>"
+        + f'<p class="summary">{safe(summarize(article))}</p>'
+        + also_reported(article)
+        + meta_line(article, now)
+        + "</article>"
+    )
+
+
+def latest_list(articles, now):
+    """The "Latest" sidebar: the newest headlines, with "2 hours ago"."""
+    items = []
+    for a in sort_newest(articles)[:LATEST_COUNT]:
+        when = time_ago(a["date"], now)
+        time_tag = (f'<time datetime="{a["date"].isoformat()}">{when}</time>'
+                    if a["date"] else "")
+        items.append(
+            f'<li class="story" {story_labels(a)}>'
+            f'<span class="when">{time_tag}</span>'
+            f"{story_link(a)}"
+            f'<span class="src">{safe(a["source"])}</span></li>')
+    return ('<aside class="latest" data-section aria-labelledby="latest-title">'
+            '<h2 id="latest-title">Latest</h2>'
+            f'<ol>{"".join(items)}</ol></aside>')
+
+
+def section(title, ghost, articles, card, now, anchor):
+    """A titled section of stories. title is shown in ink, ghost in pale
+    gray (like the portfolio), card is the function that draws each story."""
+    ghost_html = f' <span class="ghost">{safe(ghost)}</span>' if ghost else ""
+    count = "story" if len(articles) == 1 else "stories"
+    return (f'<section class="section" id="{anchor}" data-section aria-labelledby="{anchor}-title">'
+            '<div class="section-head">'
+            f'<h2 class="section-title" id="{anchor}-title">{safe(title)}{ghost_html}</h2>'
+            f'<span class="section-count">{len(articles)} {count}</span></div>'
+            + "".join(card(a, now) for a in articles)
+            + "</section>")
+
+
+def filter_buttons(articles, topic_order):
+    """Build the "All" button and one button per topic that has stories."""
+    def button(topic, text, count, pressed=False):
+        return (f'<button class="filter" type="button" data-topic="{safe(topic)}" '
+                f'aria-pressed="{"true" if pressed else "false"}">'
                 f'{safe(text)}<span class="count">{count}</span></button>')
 
     topic_counts = {}
-    source_counts = {}
     for a in articles:
-        for t in a["topics"]:
+        for t in a.get("topics", []):
             topic_counts[t] = topic_counts.get(t, 0) + 1
-        source_counts[a["source"]] = source_counts.get(a["source"], 0) + 1
-
-    parts = [button("all", "", "All", len(articles), pressed=True)]
-    topics_here = [t for t in topic_order if t in topic_counts]
-    if topics_here:
-        parts.append('<span class="divider" aria-hidden="true"></span>')
-        parts += [button("topic", t, t, topic_counts[t]) for t in topics_here]
-    parts.append('<span class="divider" aria-hidden="true"></span>')
-    for source, count in sorted(source_counts.items(), key=lambda kv: -kv[1]):
-        parts.append(button("source", source, source, count))
+    parts = [button("", "All", len(articles), pressed=True)]
+    parts += [button(t, t, topic_counts[t]) for t in topic_order if t in topic_counts]
     return "".join(parts)
 
 
@@ -1322,68 +1451,81 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
                show_all=False, topic_order=()):
     """Build the whole digest page and return it as one long string.
 
-    articles: the articles to show, newest first.
+    articles: the stories to show, MOST IMPORTANT FIRST (see rank_stories).
     now: the current local time (for the greeting and "2 hours ago").
-    sources_checked: how many feeds were checked (shown when there's
-    nothing new). new_count: how many of the articles are brand new.
-    show_all: True when run with --all (adds a note).
-    topic_order: topic names in keywords.txt order (for the buttons).
+    sources_checked: how many feeds were checked. new_count: how many of
+    the stories are brand new. show_all: True when run with --all.
+    topic_order: topic names in keywords.txt order (sections and buttons).
+
+    Layout: the most important story is the big Top story, the next
+    TOP_STORIES_COUNT are "Top stories", and every other story appears
+    once, in its main topic's section. "Latest" lists the newest.
     """
     total = len(articles)
-    date_text = f"{now:%A}, {now.day} {now:%B %Y}"  # Tuesday, 24 November 2026
+    date_text = f"{now:%A}, {now.day} {now:%B %Y}"  # Tuesday, 1 December 2026
+    multi = sum(1 for a in articles if a.get("source_count", 1) > 1)
 
-    # One-line summary under the greeting.
-    if total == 0:
-        summary = f"{plural(sources_checked, 'source')} checked, 0 new articles"
-    else:
-        source_count = len({a["source"] for a in articles})
-        word = "story" if total == 1 else "stories"  # plural() would say "storys"
-        new = "new " if new_count == total else ""
-        summary = (f"<strong>{total} {new}{word}</strong> "
-                   f"from {plural(source_count, 'source')}")
+    # The daily briefing line under the greeting.
+    word = "story" if total == 1 else "stories"  # plural() would say "storys"
+    briefing = [f'<span class="live" aria-hidden="true"></span><span>{safe(date_text)}</span>',
+                f"<span><strong>{total}</strong> {word}</span>"]
+    if total:
+        briefing.append(f"<span><strong>{multi}</strong> covered by multiple sources</span>")
         if 0 < new_count < total:
-            summary += f" ({new_count} new)"
+            briefing.append(f"<span><strong>{new_count}</strong> new since your last visit</span>")
+    briefing_html = '<span class="sep" aria-hidden="true">/</span>'.join(briefing)
 
-    parts = []  # we collect pieces of HTML here, then join them at the end
-
+    notices = []
     if show_all:
-        parts.append(
-            '<div class="notice">Test view (--all): showing every article '
-            "that matches your keywords, including ones you've already seen."
-            "</div>"
-        )
+        notices.append('<div class="notice">Test view (--all): showing every story '
+                       "that matches your keywords, including ones you've already seen.</div>")
     if failed_sites:
-        parts.append(
-            '<div class="notice">Could not load: '
-            + safe(", ".join(failed_sites))
-            + ". See the command window for details.</div>"
-        )
+        notices.append('<div class="notice">Could not load: '
+                       + safe(", ".join(failed_sites))
+                       + ". See the command window for details.</div>")
 
+    toolbar = ""
     if total == 0:
-        parts.append('<p class="empty">No new articles today. Check back tomorrow!</p>')
+        body = (f'<p class="empty">No new stories right now '
+                f"({plural(sources_checked, 'source')} checked). Check back later!</p>")
     else:
-        # Search box and filter buttons.
-        parts.append(
-            '<div class="toolbar">'
+        toolbar = (
+            '<div class="toolbar"><div class="wrap">'
             '<input id="search" class="search" type="search" '
             'placeholder="Search stories  ( / )" aria-label="Search stories" autocomplete="off">'
-            f'<div class="filters">{filter_buttons(articles, topic_order)}</div>'
-            "</div>"
-        )
-        # Shown by the JavaScript when a filter or search matches nothing.
-        parts.append(
+            f'<div class="filters" role="group" aria-label="Topics">{filter_buttons(articles, topic_order)}</div>'
+            "</div></div>")
+
+        top, top_stories, rest = articles[0], articles[1:1 + TOP_STORIES_COUNT], articles[1 + TOP_STORIES_COUNT:]
+        lead = [f'<section data-section aria-label="Top story">{top_story_card(top, now)}</section>']
+        if top_stories:
+            lead.append(
+                '<section class="section" id="top-stories" data-section aria-labelledby="top-stories-title">'
+                '<div class="section-head"><h2 class="section-title" id="top-stories-title">'
+                'Top <span class="ghost">stories</span></h2>'
+                f'<span class="section-count">Ranked by coverage</span></div>'
+                f'<div class="grid">{"".join(story_card(a, now) for a in top_stories)}</div></section>')
+
+        # Every remaining story goes in exactly one section: its main topic.
+        topic_sections = []
+        for topic in topic_order:
+            in_topic = [a for a in rest if a.get("main_topic") == topic]
+            if in_topic:
+                anchor = "topic-" + re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")
+                topic_sections.append(section(topic, "", in_topic, story_row, now, anchor))
+        others = [a for a in rest if a.get("main_topic") not in topic_order]
+        if others:
+            topic_sections.append(section("More", "stories", others, story_row, now, "more-stories"))
+
+        body = (
+            '<div class="wrap layout">'
+            f'<div class="lead">{"".join(lead)}'
             '<p id="no-match" class="empty no-match" hidden>No stories match.'
             '<button id="clear-filters" class="filter" type="button">Show everything</button></p>'
-        )
-        # The top story: the newest article that has a picture.
-        top = next((a for a in articles if a.get("image")), articles[0])
-        rest = [a for a in articles if a is not top]
-        parts.append(article_card(top, now, top=True))
-        if rest:
-            parts.append('<h2 id="more-title" class="section-title">More stories</h2>')
-            parts.append('<div class="grid">')
-            parts.extend(article_card(a, now) for a in rest)
-            parts.append("</div>")
+            "</div>"
+            + latest_list(articles, now)
+            + f'<div class="sections">{"".join(topic_sections)}</div>'
+            + "</div>")
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1391,27 +1533,31 @@ def build_html(articles, now, failed_sites, sources_checked, new_count,
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Information Digest – {safe(date_text)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script>{THEME_SCRIPT}</script>
 <style>{PAGE_STYLE}</style>
 </head>
 <body>
 <header class="masthead">
   <div class="wrap">
-    <button id="theme-toggle" class="theme-toggle" type="button"
-            aria-label="Switch to light mode">{SUN_ICON}{MOON_ICON}</button>
-    <p class="brand">Information Digest</p>
-    <h1 class="greeting"><span id="greeting-word">{greeting(now.hour)}</span>, <span class="name">{safe(YOUR_NAME)}</span></h1>
-    <p class="summary">{safe(date_text)} &middot; {summary}</p>
+    <div class="topbar">
+      <p class="brand">Information Digest</p>
+      <button id="theme-toggle" class="theme-toggle" type="button"
+              aria-label="Switch light or dark mode">{SUN_ICON}{MOON_ICON}</button>
+    </div>
+    <h1 class="greeting"><span id="greeting-word">{greeting(now.hour)}</span>,<span class="ghost">{safe(YOUR_NAME)}</span></h1>
+    <p class="briefing">{briefing_html}</p>
   </div>
 </header>
-<main class="wrap">
-{chr(10).join(parts)}
-</main>
-<footer>Generated at {now:%H:%M} by digest.py</footer>
+{toolbar}
+<div class="wrap" id="notices">{"".join(notices)}</div>
+{body}
+<footer><div class="wrap">Generated at {now:%H:%M} by digest.py from {plural(sources_checked, 'source')}</div></footer>
 <script>{PAGE_SCRIPT}</script>
 </body>
-</html>
-"""
+</html>"""
 
 
 # ---------------------------------------------------------------------------
@@ -1654,8 +1800,10 @@ def main(show_all=False):
     # Most important stories first (see rank_stories).
     to_show = rank_stories(new_articles + earlier_today, right_now)
 
-    # 4. Fill in images and reading times for the articles we'll show.
-    add_page_details(to_show)
+    # 4. Fill in images and reading times, but only for the stories that
+    #    get a picture card (the Top story and the Top stories). The topic
+    #    sections show no pictures, so we don't download those pages.
+    add_page_details(to_show[:1 + TOP_STORIES_COUNT])
 
     # 5. Build the page and save it as digest.html.
     # .astimezone() adds your time zone, so "2 hours ago" is exact.

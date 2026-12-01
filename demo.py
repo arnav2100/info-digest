@@ -55,7 +55,7 @@ def main():
         + f"), and {len(unique)} came out. The other websites are listed "
         'under "Also reported by".</div>'
     )
-    page = page.replace('<main class="wrap">', '<main class="wrap">' + note, 1)
+    page = page.replace('<div class="wrap" id="notices">', '<div class="wrap" id="notices">' + note, 1)
 
     DEMO_FILE.write_text(page, encoding="utf-8")
     print(f"{len(articles)} articles in, {len(unique)} out.")
