@@ -144,10 +144,36 @@ def load_topics(path):
             for topic, words in keywords_by_topic.items()}
 
 
-def find_topics(article, topics):
-    """Return the list of topics an article's title or description mentions."""
-    text = article["title"] + " " + article["description"]
-    return [topic for topic, pattern in topics.items() if pattern.search(text)]
+def keyword_hits(article, topics):
+    """Return {topic: how many DIFFERENT keywords of that topic the
+    article's title or description mentions}.
+
+    Example: "Anthropic's Claude beats other LLMs" gives {"AI": 3, ...}
+    (Anthropic, Claude, LLM). Plurals count as the same keyword.
+    """
+    text = article["title"] + " " + article.get("description", "")
+    hits = {}
+    for topic, pattern in topics.items():
+        found = {word.lower().removesuffix("s") for word in pattern.findall(text)}
+        hits[topic] = len(found)
+    return hits
+
+
+def add_topic_scores(article, topics):
+    """Give an article three things, based on keywords.txt:
+
+    - topics: every topic it mentions, e.g. ["AI", "Data"];
+    - keyword_score: how many different keywords it mentions in total
+      (used to rank stories: a better match ranks a little higher);
+    - main_topic: the ONE topic section it goes in on the page: the
+      topic with the most keyword hits. On a tie, the topic that comes
+      first in keywords.txt wins.
+    """
+    hits = keyword_hits(article, topics)
+    article["topics"] = [topic for topic, count in hits.items() if count]
+    article["keyword_score"] = sum(hits.values())
+    # max() returns the FIRST highest one, so ties go to the earlier topic.
+    article["main_topic"] = max(article["topics"], key=hits.get) if article["topics"] else ""
 
 
 def fetch_feed(url):
@@ -437,15 +463,6 @@ def is_usable(article, now):
     return now - article["date"] <= timedelta(hours=MAX_AGE_HOURS)
 
 
-def article_key(article):
-    """Return the ID we use to recognize an article.
-
-    The link is the best ID. If an article has no link, we fall
-    back to its title in lowercase.
-    """
-    return article["link"] or article["title"].lower()
-
-
 # Little words that don't change what a headline is about. We ignore
 # them, so "...for the first time" and "...for first time" look the same.
 SMALL_WORDS = {
@@ -463,6 +480,26 @@ SIMILAR_ENOUGH = 0.85
 # words left after cleaning. (Exact matches always count.)
 MIN_WORDS_TO_COMPARE = 4
 
+# The looser "same news event" check (rule 4 in same_story): different
+# websites write their own headlines, e.g.
+#     "Apple buys chip startup Ampere for $2bn"
+#     "Ampere acquired by Apple in $2bn chip deal"
+# They count as the same event if they share at least SHARED_WORDS_NEEDED
+# important words, AND those shared words are at least SHARED_PART_NEEDED
+# (60%) of the shorter headline's important words.
+SHARED_WORDS_NEEDED = 3
+SHARED_PART_NEEDED = 0.6
+
+# Common news words that appear in all kinds of headlines, so sharing
+# them doesn't mean two headlines are about the same event.
+NEWS_WORDS = {
+    "says", "said", "say", "new", "report", "reports", "after", "over",
+    "about", "could", "would", "will", "how", "why", "what", "who", "when",
+    "more", "than", "has", "have", "had", "not", "can", "may", "now", "just",
+    "into", "out", "up", "you", "your", "they", "their", "his", "her", "our",
+    "first", "year", "years", "week", "today", "amid", "via", "here", "there",
+}
+
 
 def clean_headline(title):
     """Make a headline easy to compare with other headlines.
@@ -474,6 +511,25 @@ def clean_headline(title):
     text = re.sub(r"[^\w\s]", "", title.lower())  # drop anything that isn't a letter, digit or space
     words = [word for word in text.split() if word not in SMALL_WORDS]
     return " ".join(words)
+
+
+def important_words(headline):
+    """Return the set of words that say what a cleaned headline is about.
+
+    We drop common news words (NEWS_WORDS) and words shorter than 3
+    letters, unless they contain a digit ("2bn" and "5g" are kept).
+    A plural "s" is removed, so "chips" and "chip" count as the same word.
+    """
+    words = set()
+    for word in headline.split():
+        if word in NEWS_WORDS:
+            continue
+        if len(word) < 3 and not any(ch.isdigit() for ch in word):
+            continue
+        if len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
+            word = word[:-1]
+        words.add(word)
+    return words
 
 
 def website(link):
@@ -497,7 +553,8 @@ def article_number(link):
 
 def same_story(a, b):
     """Decide if two articles are the same story. Each one is a small
-    dictionary made by remove_duplicates() with: link, site, number, headline."""
+    dictionary made by remove_duplicates() with: link, site, number,
+    headline and words (its important words)."""
     # 1. Exactly the same link.
     if a["link"] and a["link"] == b["link"]:
         return True
@@ -509,45 +566,80 @@ def same_story(a, b):
         return False
     if a["headline"] == b["headline"]:
         return True
+    # The "similar headline" rules below only compare DIFFERENT websites.
+    # One website doesn't publish the same story twice under different
+    # links, but it does publish many look-alike headlines, e.g.
+    # "Uber Eats Promo Codes: $15 Off" and "Columbia Promo Codes: 15% Off".
+    if a["site"] == b["site"]:
+        return False
     long_enough = min(len(a["headline"].split()),
                       len(b["headline"].split())) >= MIN_WORDS_TO_COMPARE
     if not long_enough:
         return False
     similarity = difflib.SequenceMatcher(None, a["headline"], b["headline"]).ratio()
-    return similarity >= SIMILAR_ENOUGH
+    if similarity >= SIMILAR_ENOUGH:
+        return True
+    # 4. Reworded headlines about the same event: they share most of
+    #    their important words (names, companies, numbers...).
+    shared = a["words"] & b["words"]  # & = words that are in both sets
+    shorter = min(len(a["words"]), len(b["words"]))
+    return (len(shared) >= SHARED_WORDS_NEEDED
+            and len(shared) >= SHARED_PART_NEEDED * shorter)
 
 
 def remove_duplicates(articles):
-    """Return the articles with repeats removed (the first copy is kept).
+    """Group copies of the same story; return one article per story.
 
-    Two articles count as the same story if same_story() says so: same
-    link, same article number on different websites, or very similar
-    headlines. The kept copy gets a list "also_reported_by" with the
-    names of the other websites that had the story.
+    Two articles count as the same story if same_story() says so. The
+    first copy is kept, and it gets:
+    - copies: every copy of the story, as {"source", "link"} (the kept
+      one first). Used to remember all of them in seen.json.
+    - also_reported_by: the other WEBSITES that had it, as
+      {"source", "link"}, one per website (so BBC Technology and BBC
+      Business count as one website: bbc.co.uk).
+    - source_count: how many different websites covered the story.
+    - latest: the newest date of any copy (used for ranking).
     """
     unique = []   # the articles we keep
     details = []  # for each kept article: what we compare it by
     for article in articles:
+        headline = clean_headline(article["title"])
         info = {
             "link": article["link"],
             "site": website(article["link"]),
             "number": article_number(article["link"]),
-            "headline": clean_headline(article["title"]),
+            "headline": headline,
+            "words": important_words(headline),
         }
         # Look for a kept article that's the same story.
         match = None
+        match_info = None
         for kept, kept_info in zip(unique, details):
             if same_story(kept_info, info):
-                match = kept
+                match, match_info = kept, kept_info
                 break
 
+        copy = {"source": article["source"], "link": article["link"]}
         if match is None:
+            # A new story: this article is its first copy.
+            article["copies"] = [copy]
             article["also_reported_by"] = []
+            article["source_count"] = 1
+            article["latest"] = article.get("date")
+            info["sites"] = {info["site"]}
             unique.append(article)
             details.append(info)
-        elif (article["source"] != match["source"]
-              and article["source"] not in match["also_reported_by"]):
-            match["also_reported_by"].append(article["source"])
+            continue
+
+        # Another copy of a story we already have.
+        match["copies"].append(copy)
+        if info["site"] not in match_info["sites"]:
+            match_info["sites"].add(info["site"])
+            match["also_reported_by"].append(copy)
+            match["source_count"] = len(match_info["sites"])
+        date = article.get("date")
+        if date and (match["latest"] is None or date > match["latest"]):
+            match["latest"] = date
     return unique
 
 
@@ -591,6 +683,69 @@ def save_seen(seen):
         if date is None or date >= cutoff:  # keep if recent (or unknown)
             kept[key] = first_seen
     SEEN_FILE.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+
+
+def story_keys(story):
+    """Return the IDs of every copy of a story (one per website link)."""
+    return [copy["link"] or story["title"].lower() for copy in story["copies"]]
+
+
+def split_by_seen(stories, seen, today):
+    """Sort stories into: new, first shown earlier today, and hidden.
+
+    A story is hidden if ANY of its copies was shown on an earlier day.
+    (Otherwise yesterday's story would come back today just because a
+    new website wrote about it, with a link we haven't seen yet.)
+    Returns (new_stories, earlier_today, hidden_count).
+    """
+    new_stories = []
+    earlier_today = []
+    hidden = 0
+    for story in stories:
+        days = [first_seen_on(seen[key]) for key in story_keys(story) if key in seen]
+        if not days:
+            new_stories.append(story)
+        elif all(day == today for day in days):
+            earlier_today.append(story)
+        else:
+            hidden += 1
+    return new_stories, earlier_today, hidden
+
+
+# ---------------------------------------------------------------------------
+# RANKING: which stories are the most important?
+# ---------------------------------------------------------------------------
+# Stories are compared in blocks of this many hours, so that within one
+# block the keyword match can decide (see rank_stories).
+RECENCY_BLOCK_HOURS = 6
+
+
+def rank_stories(stories, now):
+    """Return the stories sorted from most to least important.
+
+    Stories are compared on these things, in this order:
+    1. how many different websites covered it (more = more important);
+    2. how recent it is, in blocks of RECENCY_BLOCK_HOURS (newer first).
+       Without blocks, two stories would almost never be equally recent,
+       so step 3 would never get a say;
+    3. how well it matches your keywords (keyword_score, higher first);
+    4. if still equal: the exact time, newest first.
+    now must be a date with a time zone, e.g. datetime.now(timezone.utc).
+    """
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+
+    def importance(story):
+        date = story.get("latest") or story.get("date") or oldest
+        hours_ago = max(0, (now - date).total_seconds() / 3600)
+        block = int(hours_ago // RECENCY_BLOCK_HOURS)  # 0 = newest block
+        # sorted() puts small numbers first, so we use minus signs for
+        # "bigger is better" values.
+        return (-story.get("source_count", 1),
+                block,
+                -story.get("keyword_score", 0),
+                -date.timestamp() if date != oldest else 0)
+
+    return sorted(stories, key=importance)
 
 
 # ---------------------------------------------------------------------------
@@ -1105,7 +1260,7 @@ def article_card(article, now, top=False):
     also = ""
     if article.get("also_reported_by"):
         also = (f'<p class="also">Also reported by: '
-                f'{safe(", ".join(article["also_reported_by"]))}</p>')
+                f'{safe(", ".join(c["source"] for c in article["also_reported_by"]))}</p>')
 
     # Hidden labels ("data-..." attributes) that the filter buttons and
     # the search box read. data-text is everything the search looks in.
@@ -1469,16 +1624,19 @@ def main(show_all=False):
     usable = [a for a in all_articles if is_usable(a, right_now)]
     skipped = len(all_articles) - len(usable)
 
-    # Remove articles that appear more than once in today's feeds.
+    # Group copies of the same story from different websites, so each
+    # story appears once (and we know how many websites covered it).
     unique = remove_duplicates(usable)
     duplicates = len(usable) - len(unique)
+    multi_source = sum(1 for story in unique if story["source_count"] > 1)
 
     # 2. Keep only articles about topics in keywords.txt.
     # (Filtered-out articles are NOT added to seen.json, so if you add
     # a keyword later, matching articles can still show up.)
-    # Each article gets a list of its topics, e.g. ["AI", "Data"].
+    # Each article gets its topics, e.g. ["AI", "Data"], a keyword score
+    # and the one topic section it belongs in.
     for article in unique:
-        article["topics"] = find_topics(article, topics)
+        add_topic_scores(article, topics)
     # No topics in keywords.txt means no filter: keep everything.
     on_topic = [a for a in unique if a["topics"] or not topics]
     filtered_out = len(unique) - len(on_topic)
@@ -1491,23 +1649,17 @@ def main(show_all=False):
     # With --all we pretend the memory is empty, so everything is "new".
     seen = {} if show_all else load_seen()
     today = datetime.now().date()  # today's date on your computer
-    new_articles = []
-    earlier_today = []
-    for article in on_topic:
-        key = article_key(article)
-        if key not in seen:
-            new_articles.append(article)
-        elif first_seen_on(seen[key]) == today:
-            earlier_today.append(article)
-    to_show = new_articles + earlier_today
-    hidden = len(on_topic) - len(to_show)
+    new_articles, earlier_today, hidden = split_by_seen(on_topic, seen, today)
+
+    # Most important stories first (see rank_stories).
+    to_show = rank_stories(new_articles + earlier_today, right_now)
 
     # 4. Fill in images and reading times for the articles we'll show.
     add_page_details(to_show)
 
     # 5. Build the page and save it as digest.html.
     # .astimezone() adds your time zone, so "2 hours ago" is exact.
-    page = build_html(sort_newest(to_show), datetime.now().astimezone(),
+    page = build_html(to_show, datetime.now().astimezone(),
                       failed_sites, sources_checked=len(sources),
                       new_count=len(new_articles), show_all=show_all,
                       topic_order=list(topics))
@@ -1525,15 +1677,17 @@ def main(show_all=False):
     # (Skipped with --all, so test runs don't change your memory.)
     if not show_all:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        for article in new_articles:
-            seen[article_key(article)] = now
+        for story in new_articles:
+            for key in story_keys(story):  # remember EVERY copy's link
+                seen[key] = now
         save_seen(seen)
 
     print(f"\nDone: {plural(len(sources), 'feed')}, {len(failed_sites)} failed, "
           f"{plural(len(all_articles), 'article')} collected.")
     print(f"      {skipped} skipped (older than {MAX_AGE_HOURS} hours, "
           "or missing a title, link or date).")
-    print(f"      {plural(duplicates, 'duplicate')} removed, "
+    print(f"      {plural(duplicates, 'duplicate')} grouped into the same story "
+          f"({multi_source} stories covered by 2+ websites), "
           f"{filtered_out} filtered out (no matching keywords).")
     print(f"      {len(new_articles)} new, "
           f"{len(earlier_today)} from earlier today, "

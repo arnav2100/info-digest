@@ -61,7 +61,7 @@ def main():
     print(f"{len(articles)} articles in, {len(unique)} out.")
     for article in unique:
         print(f"  Kept: {article['source']} | {article['title']}")
-        print(f"  Also reported by: {', '.join(article['also_reported_by']) or '(none)'}")
+        print(f"  Also reported by: {', '.join(c['source'] for c in article['also_reported_by']) or '(none)'}")
     print(f"Open {DEMO_FILE.name} in your browser to see it.")
 
 

@@ -19,6 +19,11 @@ import unittest
 from digest import remove_duplicates
 
 
+def names(story):
+    """The website names listed under "Also reported by"."""
+    return [copy["source"] for copy in story["also_reported_by"]]
+
+
 def make_article(title, link, source):
     """Make a pretend article with just the parts the duplicate check uses."""
     return {"title": title, "link": link, "source": source}
@@ -49,7 +54,8 @@ class DuplicateStoryTests(unittest.TestCase):
         result = remove_duplicates([dict(US_NEWS), dict(OLYMPIAN), dict(STAR_TELEGRAM)])
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["source"], "US News")  # the first copy is kept
-        self.assertEqual(result[0]["also_reported_by"], ["The Olympian", "Star-Telegram"])
+        self.assertEqual(names(result[0]), ["The Olympian", "Star-Telegram"])
+        self.assertEqual(result[0]["source_count"], 3)
 
     def test_same_article_number_is_enough(self):
         """Same article number on 2 different websites = same story,
@@ -58,7 +64,7 @@ class DuplicateStoryTests(unittest.TestCase):
         star = dict(STAR_TELEGRAM, title="Busiest day ever for air travel")
         result = remove_duplicates([olympian, star])
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["also_reported_by"], ["Star-Telegram"])
+        self.assertEqual(names(result[0]), ["Star-Telegram"])
 
     def test_different_stories_stay_separate(self):
         """A different story that shares some words is NOT merged."""
@@ -69,7 +75,7 @@ class DuplicateStoryTests(unittest.TestCase):
         )
         result = remove_duplicates([dict(US_NEWS), other])
         self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]["also_reported_by"], [])
+        self.assertEqual(names(result[0]), [])
 
 
 if __name__ == "__main__":
