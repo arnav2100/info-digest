@@ -1,10 +1,11 @@
 # Topics for the Information Digest.
 # Only articles whose title or description mentions at least one
-# keyword are kept. Each card shows chips for the topics it matches,
-# and the page has a filter button for each topic.
+# keyword are kept. Each story is placed in the topic section it
+# matches best, and the page has a filter button for each topic.
 #
 # Write each topic like this:   Topic name: keyword, keyword, keyword
 # A line with just one word (no colon) is its own topic.
+# The order of the lines is the order of the sections on the page.
 #
 # Uppercase and lowercase don't matter, and plurals count too
 # ("LLM" also matches "LLMs").
@@ -12,6 +13,6 @@
 # To turn the filter off, delete every topic (or this whole file).
 
 AI: AI, artificial intelligence, machine learning, LLM, Claude, Anthropic
+Technology: technology, tech, cloud, software, automation, chip, semiconductor, smartphone, iPhone, cybersecurity, robot
+Business: business, market, earnings, revenue, startup, funding, investor, acquisition, merger, IPO, economy, stock, profit, layoff
 Data: data, analytics
-Cloud: cloud
-Software: software, automation

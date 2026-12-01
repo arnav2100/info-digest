@@ -3,11 +3,23 @@
 # The name is optional. If a line has only the address, the page
 # uses the name the feed gives itself.
 # Lines that start with # are comments and are ignored.
+#
+# Every feed below was tested on 1 December 2026 and worked.
+# (Reuters and AP were tested too, but they no longer offer public
+# RSS feeds, so they can't be added.)
 
-# General tech news
+# --- Tech news ---
 Ars Technica | https://feeds.arstechnica.com/arstechnica/index
+The Verge | https://www.theverge.com/rss/index.xml
+Wired | https://www.wired.com/feed/rss
+BBC Technology | https://feeds.bbci.co.uk/news/technology/rss.xml
+The Guardian | https://www.theguardian.com/uk/technology/rss
+NYT Technology | https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml
+CNBC Technology | https://www.cnbc.com/id/19854910/device/rss/rss.html
 
-# TechCrunch's AI section
+# --- AI ---
 TechCrunch AI | https://techcrunch.com/category/artificial-intelligence/feed/
-
 MIT Technology Review | https://www.technologyreview.com/feed/
+
+# --- Business ---
+BBC Business | https://feeds.bbci.co.uk/news/business/rss.xml
