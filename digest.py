@@ -40,6 +40,10 @@ PAGE_CACHE_FILE = HERE / "page_cache.json"
 # so an old article won't come back.)
 FORGET_AFTER_DAYS = 60
 
+# Skip articles older than this many hours. The page is about what's
+# happening now, so older news is left out.
+MAX_AGE_HOURS = 48
+
 # How long to wait for a feed before giving up (in seconds).
 TIMEOUT_SECONDS = 15
 
@@ -415,6 +419,22 @@ def add_page_details(articles):
         article["minutes"] = max(1, round(words / WORDS_PER_MINUTE)) if words else None
 
     return len(to_fetch) - failed, failed
+
+
+def is_usable(article, now):
+    """Return True if an article is good enough to show.
+
+    We skip an article if:
+    - it has no title, or no proper web link (we can't show or open it);
+    - it has no date (we can't tell if it's fresh);
+    - it's older than MAX_AGE_HOURS.
+    now must be a date with a time zone, e.g. datetime.now(timezone.utc).
+    """
+    if not article["title"].strip() or not web_link(article["link"]):
+        return False
+    if article["date"] is None:
+        return False
+    return now - article["date"] <= timedelta(hours=MAX_AGE_HOURS)
 
 
 def article_key(article):
@@ -1443,9 +1463,15 @@ def main(show_all=False):
         print(f"[OK]    {articles[0]['source']}: {plural(len(articles), 'article')}")
         all_articles.extend(articles)
 
-    # 1. Remove articles that appear more than once in today's feeds.
-    unique = remove_duplicates(all_articles)
-    duplicates = len(all_articles) - len(unique)
+    # 1. Skip articles we can't trust: no title, no link, no date, or
+    #    older than MAX_AGE_HOURS.
+    right_now = datetime.now(timezone.utc)
+    usable = [a for a in all_articles if is_usable(a, right_now)]
+    skipped = len(all_articles) - len(usable)
+
+    # Remove articles that appear more than once in today's feeds.
+    unique = remove_duplicates(usable)
+    duplicates = len(usable) - len(unique)
 
     # 2. Keep only articles about topics in keywords.txt.
     # (Filtered-out articles are NOT added to seen.json, so if you add
@@ -1505,6 +1531,8 @@ def main(show_all=False):
 
     print(f"\nDone: {plural(len(sources), 'feed')}, {len(failed_sites)} failed, "
           f"{plural(len(all_articles), 'article')} collected.")
+    print(f"      {skipped} skipped (older than {MAX_AGE_HOURS} hours, "
+          "or missing a title, link or date).")
     print(f"      {plural(duplicates, 'duplicate')} removed, "
           f"{filtered_out} filtered out (no matching keywords).")
     print(f"      {len(new_articles)} new, "
